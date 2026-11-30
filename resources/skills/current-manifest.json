@@ -34,6 +34,22 @@
       ]
     },
     {
+      "name": "motion-graphics-3d",
+      "sourcePath": "skills/motion-graphics-3d",
+      "packageDigest": "a00a297298ec262a3dc728cfd9e67fb4a49aab5ded92cbbef0fb043eea59a665",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 3767,
+          "executable": false,
+          "classification": "text",
+          "exactSha256": "669488655d376871c6f5a04b2a1218648e3a8b3addce6586eb02bce0f2ce3f59",
+          "textNormalizedSha256": "669488655d376871c6f5a04b2a1218648e3a8b3addce6586eb02bce0f2ce3f59",
+          "identitySha256": "669488655d376871c6f5a04b2a1218648e3a8b3addce6586eb02bce0f2ce3f59"
+        }
+      ]
+    },
+    {
       "name": "orca-cli",
       "sourcePath": "skills/orca-cli",
       "packageDigest": "c5d6b54f0736a56d0b606f5ec45f659f4d22fb8d8e15959679cb979bb2a2a6f6",

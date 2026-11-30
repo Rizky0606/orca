@@ -12,7 +12,13 @@
       "defaultState": "baseline",
       "states": {
         "baseline": { "file": "assets/graphics/inflation_chart/baseline.svg" },
-        "spike": { "file": "assets/graphics/inflation_chart/spike.svg" }
+        "spike": {
+          "file": "assets/graphics/inflation_chart/spike.svg",
+          "pathMotion": {
+            "viewBox": [0, 0, 640, 420],
+            "paths": { "chart.line_draw": ["M132 220 L262 160 L392 95 L522 45"] }
+          }
+        }
       },
       "components": [
         {

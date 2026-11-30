@@ -17,6 +17,7 @@ import { computeProjectInputFingerprint } from '../../video-studio/engines/proje
 import { getBuiltinStylePreset } from '../../video-studio/style/builtin-style-presets'
 import { openVideoStudioCatalog } from '../../video-studio/video-studio-catalog'
 import { resolveVideoStudioProjectDir } from '../../video-studio/video-studio-composition-paths'
+import { buildStoryboardScriptSeed } from '../../video-studio/video-studio-document-seeds'
 import { scaffoldHyperFramesComposition } from '../../video-studio/video-studio-hyperframes-template'
 import { openVideoStudioJobManager } from '../../video-studio/video-studio-job-registry'
 import { GeneralChatResearchJobStore } from './general-chat-research-job-store'
@@ -135,16 +136,7 @@ export async function handoffGeneralChatToVideoStudio(
     })
     StoryboardDocumentSchema.parse(parseStoryboardMarkdown(storyboardMd))
 
-    const scriptMd = [
-      `# Narration Script — ${title}`,
-      '',
-      ...frames.flatMap((f) => [
-        `## Frame ${f.frameNumber} — ${f.title}`,
-        '',
-        `_Add timed voiceover narration for \`${f.sceneId}\` here._`,
-        ''
-      ])
-    ].join('\n')
+    const scriptMd = buildStoryboardScriptSeed(title, frames)
 
     await manager.locks.withProjectLock(project.id, async () => {
       const [briefDisk, sbDisk, scriptDisk, srcDisk, notesDisk] = await Promise.all([

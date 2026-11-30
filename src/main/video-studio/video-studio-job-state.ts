@@ -28,6 +28,30 @@ export function appendJobLogLine(ring: readonly string[], line: string): string[
   return next.length > MAX_JOB_LOG_LINES ? next.slice(next.length - MAX_JOB_LOG_LINES) : next
 }
 
+export function recordProjectJobFailure(params: {
+  projectId: string
+  entry: ActiveJobEntry
+  cancelled: boolean
+  error: unknown
+  jobs: Map<string, ActiveJobEntry>
+  notify: () => void
+}): void {
+  const { projectId, entry, cancelled, error, jobs, notify } = params
+  if (jobs.get(projectId) !== entry) {
+    return
+  }
+  const message = error instanceof Error ? error.message : String(error)
+  entry.snapshot = {
+    ...entry.snapshot,
+    status: cancelled ? 'cancelled' : 'failed',
+    completedAt: Date.now(),
+    ...(cancelled ? {} : { error: message }),
+    logLines: appendJobLogLine(entry.snapshot.logLines, message)
+  }
+  entry.abortController = undefined
+  notify()
+}
+
 export function projectVideoStudioJobsEvent(params: {
   jobs: ReadonlyMap<string, ActiveJobEntry>
   previews: ReadonlyMap<string, VideoStudioPreviewState>
@@ -52,5 +76,20 @@ export function projectVideoStudioJobsEvent(params: {
     ...(params.engines ? { engines: params.engines } : {}),
     jobs: snapshots,
     previews
+  }
+}
+import type { VideoEngineCheckResult } from '../../shared/video-studio/video-studio-validation-contract'
+
+export function assertRenderValidation(
+  check: VideoEngineCheckResult | undefined,
+  fingerprint: string
+): void {
+  if (
+    !check ||
+    !check.productionGate.allowed ||
+    check.stale ||
+    check.inputFingerprint !== fingerprint
+  ) {
+    throw new Error('video_studio_validation_required')
   }
 }

@@ -3,9 +3,15 @@ import { useMemo } from 'react'
 import { getConnectionIdFromState } from '@/lib/workspace/ownership/connection-owner-resolution'
 import { getExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { runtimeEnvironmentIdForWorkspaceOwner } from '@/lib/workspace/ownership/resolve-owner'
-import type { WorktreeRuntimeOwnerState } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
+import {
+  scopeWorktreeExecutionHost,
+  type WorktreeRuntimeOwnerState
+} from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 import { getResolvedExecutionHostIdForWorktree } from '@/lib/workspace/ownership/resolved-worktree-execution-host'
-import { parseExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
+import {
+  parseExecutionHostId,
+  type ExecutionHostId
+} from '../../../../../../shared/execution-host/execution-host'
 import { parseWorkspaceKey } from '../../../../../../shared/workspace/identity/workspace-scope'
 import type { AgentDetectionTarget } from './useDetectedAgents'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../../../shared/workspace/identity/floating-workspace-id'
@@ -105,8 +111,14 @@ export function parseAgentDetectionTargetKey(
 }
 
 export function useAgentDetectionTargetForWorktree(
-  worktreeId: string | null
+  worktreeId: string | null,
+  hostId?: ExecutionHostId
 ): AgentDetectionTarget | undefined {
-  const key = useAppStateValue((s) => getAgentDetectionTargetKeyForWorktree(s, worktreeId))
+  const key = useAppStateValue((s) =>
+    getAgentDetectionTargetKeyForWorktree(
+      scopeWorktreeExecutionHost(s, worktreeId, hostId),
+      worktreeId
+    )
+  )
   return useMemo(() => parseAgentDetectionTargetKey(key), [key])
 }

@@ -12,6 +12,7 @@ import {
 import React, { useCallback } from 'react'
 import { toast } from 'sonner'
 import { launchAgentInNewTabWithOutcome } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab'
+import type { LaunchAgentInNewTabArgs } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab-args'
 
 import { createNonSecureContextUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
 import { captureNativeChatComposerFocusIntent } from '@/components/native-chat/composer/focus/native-chat-composer-focus-intent'
@@ -52,7 +53,7 @@ import {
 
 export type QuickLaunchAgentMenuItemsProps = {
   worktreeId: string
-  groupId: string
+  groupId?: string
   /** Reuse the tab bar’s focus handoff after creating a terminal tab. */
   onFocusTerminal: (tabId: string) => void
   /** Forward the initial prompt; delivery policy determines submission versus a user-confirmed draft. */
@@ -85,12 +86,16 @@ export function useTabAgentMenuLaunch({
   onPromptDelivered,
   onPromptHandedOff,
   disabled,
+  workspaceExecutionHostId,
+  beforeSurfaceOpen,
   onFocusHostTerminal,
   onFocusChat
 }: QuickLaunchAgentMenuItemsProps & {
   onFocusHostTerminal?: () => void
   /** A New Chat opened at once: its composer takes the focus the menu gives back. */
   onFocusChat?: (tabId: string) => void
+  workspaceExecutionHostId?: LaunchAgentInNewTabArgs['workspaceExecutionHostId']
+  beforeSurfaceOpen?: LaunchAgentInNewTabArgs['beforeSurfaceOpen']
 }) {
   const runLaunch = useCallback(
     (row: NewTabAgentMenuRow, draft?: AgentPickerDraft, pickerEntry?: AgentPickerEntry) => {
@@ -113,7 +118,7 @@ export function useTabAgentMenuLaunch({
         ...(row.kind === 'chat' || row.kind === 'cli'
           ? {
               requestedSurface: row.kind === 'chat' ? ('chat' as const) : ('terminal' as const),
-              selectedExecutionHostId: row.executionHostId
+              selectedExecutionHostId: workspaceExecutionHostId ?? row.executionHostId
             }
           : {}),
         agent,
@@ -128,6 +133,8 @@ export function useTabAgentMenuLaunch({
             )
           : {}),
         worktreeId,
+        workspaceExecutionHostId,
+        beforeSurfaceOpen,
         groupId,
         // A caller's prompt (notes) owns the launch; otherwise the picker panel's typed one.
         ...(prompt !== undefined ? { prompt } : draft?.prompt ? { prompt: draft.prompt } : {}),
@@ -172,6 +179,8 @@ export function useTabAgentMenuLaunch({
     },
     [
       worktreeId,
+      workspaceExecutionHostId,
+      beforeSurfaceOpen,
       groupId,
       onFocusTerminal,
       prompt,

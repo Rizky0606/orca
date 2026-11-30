@@ -15,6 +15,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useTranslate } from '@/i18n/use-translate'
 import type { VideoStudioProject } from '../../../../shared/video-studio/video-studio-project'
 import type { VideoStudioCheckFinding } from '../../../../shared/video-studio/video-studio-rpc-contract'
+import { VideoStudioAudioMix } from './VideoStudioAudioMix'
 import { VideoStudioRenderSection } from './VideoStudioRenderSection'
 import { VideoStudioValidationBanner } from './VideoStudioValidationBanner'
 import type { VideoStudioInspectorController } from './video-studio-inspector-types'
@@ -64,11 +65,27 @@ export function VideoStudioProductionPanel({
   const hfStatus = production.engines?.find((item) => item.engine === 'hyperframes')
   const engineReady = hfStatus?.available === true
   const composition = production.composition
+  const isEmptyProject =
+    composition !== null && !composition.entryExists && !composition.files.length
+  const canGenerate3d =
+    isEmptyProject ||
+    composition?.canGenerate3dFromResearch === true ||
+    composition?.canGenerate3dFromDraft === true
   const preview = production.preview
+  const storyboard = inspector?.documents?.storyboard
+  const mix = storyboard?.frontmatter.audioMix
   const isJobRunning =
     production.job?.status === 'queued' ||
     production.job?.status === 'checking' ||
     production.job?.status === 'rendering'
+  const renderSection = (
+    <VideoStudioRenderSection
+      project={project}
+      production={production}
+      engineReady={engineReady}
+      isEmptyProject={isEmptyProject}
+    />
+  )
 
   return (
     <section className="grid min-w-0 gap-4 rounded-md border border-border bg-card p-4">
@@ -115,9 +132,9 @@ export function VideoStudioProductionPanel({
         </Button>
       </div>
 
-      {production.error ? (
+      {production.error || inspector?.error ? (
         <p role="alert" className="text-xs text-destructive wrap-anywhere">
-          {production.error}
+          {production.error ?? inspector?.error}
         </p>
       ) : null}
 
@@ -134,15 +151,37 @@ export function VideoStudioProductionPanel({
           inspector?.dismissExternalChanges()
           inspector?.reloadAll()
         }}
-        inspector={inspector}
+        inspector={isEmptyProject ? undefined : inspector}
       />
 
+      {canGenerate3d ? renderSection : null}
+
+      {inspector && storyboard ? (
+        <VideoStudioAudioMix
+          key={JSON.stringify([project.id, mix])}
+          mix={mix}
+          disabled={inspector.busyAction !== null || production.busyAction !== null}
+          onSave={inspector.updateAudioMix}
+        />
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11 @lg:min-h-9"
+          disabled={
+            isJobRunning || production.busyAction !== null || Boolean(inspector?.busyAction)
+          }
+          onClick={() => production.scaffoldComposition(false, true, inspector?.reloadAll)}
+        >
+          {t('videoStudio.buildFromStoryboard', 'Build from storyboard')}
+        </Button>
         {!composition?.entryExists ? (
           <Button
             type="button"
-            variant="default"
-            disabled={production.busyAction !== null}
+            variant={isEmptyProject && engineReady ? 'outline' : 'default'}
+            disabled={isJobRunning || production.busyAction !== null}
             className="min-h-11 @lg:min-h-9"
             onClick={() => production.scaffoldComposition(false)}
           >
@@ -156,6 +195,7 @@ export function VideoStudioProductionPanel({
               size="sm"
               variant="destructive"
               className="min-h-11 @lg:min-h-9"
+              disabled={isJobRunning || production.busyAction !== null}
               onClick={() => {
                 setConfirmOverwrite(false)
                 production.scaffoldComposition(true)
@@ -177,7 +217,7 @@ export function VideoStudioProductionPanel({
           <Button
             type="button"
             variant="outline"
-            disabled={production.busyAction !== null}
+            disabled={isJobRunning || production.busyAction !== null}
             className="min-h-11 @lg:min-h-9"
             onClick={() => setConfirmOverwrite(true)}
           >
@@ -189,7 +229,7 @@ export function VideoStudioProductionPanel({
         <Button
           type="button"
           variant="outline"
-          disabled={production.busyAction !== null}
+          disabled={isJobRunning || production.busyAction !== null}
           className="min-h-11 @lg:min-h-9"
           onClick={production.openInWorkspace}
         >
@@ -232,7 +272,7 @@ export function VideoStudioProductionPanel({
           <Button
             type="button"
             variant="outline"
-            disabled={!engineReady || production.busyAction !== null}
+            disabled={!engineReady || isJobRunning || production.busyAction !== null}
             className="min-h-11 @lg:min-h-9"
             onClick={production.startPreview}
           >
@@ -272,11 +312,7 @@ export function VideoStudioProductionPanel({
         </div>
       ) : null}
 
-      <VideoStudioRenderSection
-        project={project}
-        production={production}
-        engineReady={engineReady}
-      />
+      {canGenerate3d ? null : renderSection}
     </section>
   )
 }

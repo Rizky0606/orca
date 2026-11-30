@@ -197,18 +197,24 @@ function VideoStudioProjectWorkspace({
     : never
   engineProbe: ReturnType<typeof useVideoStudioEngineProbe>
 }) {
+  const inspector = useVideoStudioInspector({
+    target,
+    pairingRevision,
+    projectId: selectedProject?.id
+  })
   const production = useVideoStudioProduction({
     hostId,
     target,
     pairingRevision,
     project: selectedProject,
-    onReloadProjects: controller.refresh,
+    briefRevision: inspector.documents?.revisions['BRIEF.md'],
+    onRenderFinished: ({ record }) => {
+      inspector.reloadAll()
+      if (record) {
+        controller.refresh()
+      }
+    },
     engineProbe
-  })
-  const inspector = useVideoStudioInspector({
-    target,
-    pairingRevision,
-    projectId: selectedProject?.id
   })
   return (
     <VideoStudioProjects controller={controller} production={production} inspector={inspector} />

@@ -8,7 +8,11 @@ import { escapeHtml } from './video-studio-document-seeds'
 
 export const MAIN_COMPOSITION_ID = 'video-studio-main'
 export const OPENING_COMPOSITION_ID = '01-opening'
-const GSAP_CDN_URL = 'https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js'
+export const GSAP_CDN_URL = 'https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js'
+type CompositionProject = Pick<
+  VideoStudioProject,
+  'title' | 'prompt' | 'aspectRatio' | 'durationSeconds' | 'fps'
+>
 
 function buildGoogleFontsUrl(styleProfile: StyleProfile): string {
   const families = Array.from(
@@ -20,7 +24,11 @@ function buildGoogleFontsUrl(styleProfile: StyleProfile): string {
 }
 
 /** Builds the root `index.html` orchestrator mounting `compositions/01-opening.html`. */
-export function buildIndexHtml(project: VideoStudioProject, styleProfile: StyleProfile): string {
+export function buildIndexHtml(
+  project: CompositionProject,
+  styleProfile: StyleProfile,
+  storyboardMounts?: string
+): string {
   assertSafeStyleProfileTokens(styleProfile)
   const { width, height } = videoStudioDimensionsForAspectRatio(project.aspectRatio)
   const safeTitle = escapeHtml(project.title)
@@ -49,7 +57,7 @@ export function buildIndexHtml(project: VideoStudioProject, styleProfile: StyleP
         --hf-accent: ${palette.accentPrimary};
         --hf-accent-secondary: ${palette.accentSecondary ?? palette.accentPrimary};
         --hf-highlight: ${palette.highlight ?? palette.accentPrimary};
-      }
+${storyboardMounts ? `        --hf-display-font: "${styleProfile.typography.displayFont}", system-ui, sans-serif;\n` : ''}      }
       * {
         box-sizing: border-box;
       }
@@ -88,7 +96,9 @@ export function buildIndexHtml(project: VideoStudioProject, styleProfile: StyleP
       data-fps="${project.fps}"
       data-duration="${duration}"
     >
-      <div
+${
+  storyboardMounts ??
+  `      <div
         id="opening-layer"
         class="comp-layer"
         data-composition-id="${OPENING_COMPOSITION_ID}"
@@ -96,7 +106,8 @@ export function buildIndexHtml(project: VideoStudioProject, styleProfile: StyleP
         data-start="0"
         data-duration="${duration}"
         data-track-index="0"
-      ></div>
+      ></div>`
+}
     </div>
     <script>
       window.__timelines = window.__timelines || {};
@@ -113,7 +124,7 @@ export function buildIndexHtml(project: VideoStudioProject, styleProfile: StyleP
 
 /** Builds the modular `<template>` sub-composition for `compositions/01-opening.html`. */
 export function buildOpeningCompositionHtml(
-  project: VideoStudioProject,
+  project: CompositionProject,
   styleProfile: StyleProfile
 ): string {
   assertSafeStyleProfileTokens(styleProfile)

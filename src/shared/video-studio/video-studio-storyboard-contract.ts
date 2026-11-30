@@ -1,6 +1,8 @@
 import * as z from 'zod'
+import { StoryboardAudioMixSchema } from './video-studio-audio-mix'
 import { createSafeResourceIdSchema } from './video-studio-identifiers'
 import { VideoStudioEngineSchema } from './video-studio-project'
+import { VoiceProfileSchema } from './video-studio-voice-profile'
 
 export const SceneIdSchema = createSafeResourceIdSchema('scene id')
 
@@ -23,6 +25,7 @@ export const SceneSpecSchema = z.object({
   camera: z.string().trim().min(1).optional(),
   narrativeRole: z.string().trim().min(1).optional(),
   voiceover: z.string().optional(),
+  voiceoverFile: z.string().trim().max(512).optional(),
   notes: z.string().optional(),
   lockedSections: z.array(z.string().trim().min(1)).default([]),
   extra: z.record(z.string(), z.unknown()).default({})
@@ -36,6 +39,8 @@ export const StoryboardFrontmatterSchema = z.object({
   arc: z.string().optional(),
   audience: z.string().optional(),
   styleProfile: z.string().trim().min(1).optional(),
+  voiceProfile: VoiceProfileSchema.optional(),
+  audioMix: StoryboardAudioMixSchema.optional(),
   extra: z.record(z.string(), z.unknown()).optional()
 })
 export type StoryboardFrontmatter = z.infer<typeof StoryboardFrontmatterSchema>
@@ -47,6 +52,7 @@ export const StoryboardLockedSectionSchema = z.object({
 export type StoryboardLockedSection = z.infer<typeof StoryboardLockedSectionSchema>
 
 export const StoryboardDocumentSchema = z.object({
+  introduction: z.string().optional(),
   frontmatter: StoryboardFrontmatterSchema,
   frames: z.array(SceneSpecSchema),
   lockedSections: z.array(StoryboardLockedSectionSchema).default([])

@@ -23,6 +23,70 @@ export const VIDEO_STUDIO_GET_STYLE_RECONCILIATION_DIFF_METHOD =
   'videoStudio.getStyleReconciliationDiff'
 export const VIDEO_STUDIO_RECONCILE_PROJECT_STYLE_METHOD = 'videoStudio.reconcileProjectStyle'
 export const VIDEO_STUDIO_LIST_MOTION_PRESETS_METHOD = 'videoStudio.listMotionPresets'
+export const VIDEO_STUDIO_IMPORT_MOTION_PACKAGE_METHOD = 'videoStudio.importMotionPackage'
+export const VIDEO_STUDIO_READ_MOTION_PACKAGE_PREVIEW_METHOD =
+  'videoStudio.readMotionPackagePreview'
+export const MOTION_PACKAGE_MAX_BYTES = 32 * 1024 * 1024
+
+export const VideoStudioReadMotionPackagePreviewParams = z.strictObject({
+  projectId: VideoStudioProjectId,
+  packageId: z.string().regex(/^[a-f0-9]{64}$/),
+  path: z.string().min(1).max(512),
+  offset: z.number().int().nonnegative()
+})
+export type VideoStudioReadMotionPackagePreviewParams = z.infer<
+  typeof VideoStudioReadMotionPackagePreviewParams
+>
+export const MotionPackagePreviewMimeSchema = z.enum([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'video/mp4',
+  'video/webm'
+])
+export type MotionPackagePreview = {
+  path: string
+  mimeType: z.infer<typeof MotionPackagePreviewMimeSchema>
+  sizeBytes: number
+  sha256: string
+}
+export type VideoStudioReadMotionPackagePreviewResult = {
+  dataBase64: string
+  mimeType: MotionPackagePreview['mimeType']
+  totalBytes: number
+  nextOffset: number
+}
+
+export const VideoStudioImportMotionPackageParams = z.strictObject({
+  projectId: VideoStudioProjectId,
+  sourcePath: z.string().trim().min(1).max(512)
+})
+export type MotionPackageReferenceIssue = {
+  kind: 'not-in-inventory' | 'outside-package' | 'invalid-target' | 'design-link-missing'
+  document: string
+  target: string
+}
+export type MotionPackageReferenceAnalysis = {
+  documentsScanned: number
+  documentsSkipped: number
+  bundledLinks: number
+  externalLinks: number
+  issueCount: number
+  issues: MotionPackageReferenceIssue[]
+}
+export type VideoStudioImportMotionPackageResult = {
+  name: string
+  version: string
+  license: string
+  fileCount: number
+  snapshotPath: string
+  assetIds: string[]
+  presetPaths: string[]
+  motion3dPresetPaths?: string[]
+  referenceAnalysis?: MotionPackageReferenceAnalysis
+  previews?: MotionPackagePreview[]
+}
 
 // ─── Style Profile Params & Results ───────────────────────────────────────────
 

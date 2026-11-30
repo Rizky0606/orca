@@ -3,6 +3,7 @@ import { useAppStore } from '@/store'
 import { formatNativeChatFileReference } from '../../../../shared/native-chat/input/composer/agent-image-paste'
 import { translate } from '@/i18n/i18n'
 import { runtimeEnvironmentIdOrLocalUnlessTwin } from '@/lib/workspace/ownership/worktree-runtime-owner'
+import { scopeWorktreeExecutionHost } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 import { NativeChatComposer } from '../native-chat/composer/NativeChatComposer'
 import type { NativeChatComposerHandle } from '../native-chat/composer/native-chat-composer-types'
 import type { NativeChatStructuredComposerTransport } from '../native-chat/composer/submit/native-chat-structured-composer-transport'
@@ -55,7 +56,10 @@ export function AgentLaunchPromptComposer({
   const scopeKey = agentLaunchPromptScopeKey(entry)
   const { worktreeId } = entry
   const runtimeEnvironmentId = useAppStore((state) =>
-    runtimeEnvironmentIdOrLocalUnlessTwin(state, worktreeId)
+    runtimeEnvironmentIdOrLocalUnlessTwin(
+      scopeWorktreeExecutionHost(state, worktreeId, entry.rows[0]?.executionHostId),
+      worktreeId
+    )
   )
   const { composerError, reportComposerError } = useNativeChatComposerError(NO_COMMAND_CAUSES)
   const transport = useMemo(

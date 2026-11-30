@@ -33,3 +33,15 @@ export type WorktreeRuntimeOwnerState = {
   runtimeEnvironmentCatalogHydrated?: boolean
   removedRuntimeEnvironmentIds?: ReadonlySet<string>
 }
+
+/** Resolve a named workspace copy without changing the user's current selection. */
+export function scopeWorktreeExecutionHost<
+  State extends Pick<
+    WorktreeRuntimeOwnerState,
+    'activeWorktreeId' | 'activeWorkspaceExecutionHostId'
+  >
+>(state: State, worktreeId: string | null | undefined, hostId: ExecutionHostId | undefined): State {
+  return worktreeId && hostId
+    ? { ...state, activeWorktreeId: worktreeId, activeWorkspaceExecutionHostId: hostId }
+    : state
+}

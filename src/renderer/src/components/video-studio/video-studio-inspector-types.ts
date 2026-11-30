@@ -7,13 +7,17 @@ import type { MotionPresetMetadata } from '../../../../shared/video-studio/motio
 import type { VideoStudioListProjectAssetsResult } from '../../../../shared/video-studio/video-studio-asset-rpc-contract'
 import type { VideoStudioEngine } from '../../../../shared/video-studio/video-studio-project'
 import type { SceneStatus } from '../../../../shared/video-studio/video-studio-storyboard-contract'
+import type { StoryboardAudioMix } from '../../../../shared/video-studio/video-studio-audio-mix'
+import type { VoiceProfile } from '../../../../shared/video-studio/video-studio-voice-profile'
 import type {
   StyleProfile,
   StyleProfileTokensPatch
 } from '../../../../shared/video-studio/video-studio-style-contract'
 import type {
+  MotionPackagePreview,
   VideoStudioGetProjectStyleStateResult,
-  VideoStudioGetStyleReconciliationDiffResult
+  VideoStudioGetStyleReconciliationDiffResult,
+  VideoStudioImportMotionPackageResult
 } from '../../../../shared/video-studio/video-studio-style-rpc-contract'
 
 export type VideoStudioInspectorController = {
@@ -28,7 +32,16 @@ export type VideoStudioInspectorController = {
   error: string | null
   externalChangedPaths: string[]
   dismissExternalChanges: () => void
+  importMotionPackage: (sourcePath: string) => Promise<VideoStudioImportMotionPackageResult | null>
+  fetchMotionPackagePreview: (
+    packageId: string,
+    preview: MotionPackagePreview,
+    signal: AbortSignal
+  ) => Promise<Blob>
   reloadAll: () => void
+  updateVoiceProfile: (profile: VoiceProfile) => Promise<boolean>
+  updateAudioMix: (mix: StoryboardAudioMix) => Promise<boolean>
+  synthesizeNarration: (sceneId: string) => Promise<boolean>
   updateBrief: (params: {
     frontmatter?: Record<string, unknown>
     briefMarkdown?: string
@@ -59,6 +72,7 @@ export type VideoStudioInspectorController = {
       status?: SceneStatus
       duration?: string
       voiceover?: string
+      voiceoverFile?: string
       camera?: string
       narrativeRole?: string
     }

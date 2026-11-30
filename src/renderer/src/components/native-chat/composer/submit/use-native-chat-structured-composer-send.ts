@@ -28,6 +28,10 @@ import type { NativeChatStructuredComposerTransport } from './native-chat-struct
 import type { NativeChatComposerImageAttachment } from '../../attachments/chips/native-chat-image-attachment'
 import { nativeChatAttachImagesAgainReason } from '../../attachments/chips/native-chat-image-reattach'
 import { nativeChatNoticeFromError } from '../controls/native-chat-composer-notice'
+import {
+  nativeChatComposerToolError,
+  nativeChatComposerToolInput
+} from './native-chat-composer-tool-turn'
 import { agentSessionWriteNoticeText } from '../../messages/notices/agent-session-write-notice-text'
 import { translate } from '@/i18n/i18n'
 import {
@@ -186,13 +190,11 @@ export function useNativeChatStructuredComposerSend({
         clearSkillOrigin()
       }
       const prepareTurn = structuredTransport.prepareTurn
+      let onPreparedTurnAccepted: (() => void) | undefined
       if (!hostCommand && prepareTurn) {
-        let preparedText = text
         try {
-          const outcome = await prepareTurn(
-            { text, attachmentCount: attachments.length },
-            isCurrent
-          )
+          const input = nativeChatComposerToolInput(text, attachments.length > 0, submitted)
+          const outcome = await prepareTurn(input, isCurrent)
           if (!isCurrent()) {
             finishNativeChatComposerSubmission(draftScopeKey, submission, false)
             return false
@@ -201,26 +203,19 @@ export function useNativeChatStructuredComposerSend({
             consume()
             structuredTransport.onError(null)
             finishNativeChatComposerSubmission(draftScopeKey, submission, false)
+            outcome.onAccepted?.()
             return true
           }
-          if (typeof outcome.text === 'string' && outcome.text.trim()) {
-            preparedText = outcome.text
-          }
+          text = outcome.text?.trim() ? outcome.text : text
+          onPreparedTurnAccepted = outcome.onAccepted
         } catch (prepareError) {
           finishNativeChatComposerSubmission(draftScopeKey, submission, true)
           if (isCurrent()) {
-            const msg =
-              prepareError instanceof Error
-                ? prepareError.message
-                : translate(
-                    'components.native-chat.composer.webSearchFailed',
-                    'Web search could not complete. Try again or switch back to Normal mode.'
-                  )
-            structuredTransport.onError(msg)
+            const notice = nativeChatComposerToolError(prepareError)
+            structuredTransport.onError(notice.text, { errorText: notice.errorText })
           }
           return false
         }
-        text = preparedText
       }
       const stagedInput =
         !hostCommand &&
@@ -267,6 +262,7 @@ export function useNativeChatStructuredComposerSend({
             revealsTranscript && (!hostCommand || isCurrent()) ? revealAdmitted : undefined
           )
           consume()
+          onPreparedTurnAccepted?.()
           return true
         })
         .catch((error) => {

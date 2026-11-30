@@ -23,6 +23,7 @@ import {
   loadProductionRenderVideo,
   mapProductionRpcError,
   openVideoStudioWorkspaceInApp,
+  prepareVideoStudioWorkspace,
   releaseVideoObjectUrl,
   runWithProductionBusy,
   subscribeProductionProjectStream,
@@ -79,21 +80,15 @@ export function useVideoStudioProduction(params: {
   target: RuntimeClientTarget
   pairingRevision: number | undefined
   project: VideoStudioProject | undefined
-  onReloadProjects: () => void
-  engineProbe?: {
-    engines: VideoStudioEngineStatus[] | null
-    probingEngines: boolean
-    reprobeEngines: () => void
-  }
+  briefRevision?: string
+  onRenderFinished: (job: VideoStudioRenderJobSnapshot) => void
+  engineProbe: ReturnType<typeof useVideoStudioEngineProbe>
 }): VideoStudioProductionController {
-  const { hostId, target, pairingRevision, project, onReloadProjects, engineProbe } = params
+  const { hostId, target, pairingRevision, project, onRenderFinished, engineProbe } = params
   const t = useTranslate()
   const mounted = useRef(true)
   const videoUrlRef = useRef<string | null>(null)
-  const lastJobStatusRef = useRef<string | undefined>(undefined)
-
-  const fallbackProbe = useVideoStudioEngineProbe(target, pairingRevision)
-  const activeProbe = engineProbe ?? fallbackProbe
+  const lastFinishedRenderId = useRef<string | undefined>(undefined)
 
   const [composition, setComposition] = useState<VideoStudioCompositionState | null>(null)
   const [checkResult, setCheckResult] = useState<VideoStudioCheckResultView | null>(null)
@@ -108,7 +103,10 @@ export function useVideoStudioProduction(params: {
   const [compRefreshTick, setCompRefreshTick] = useState(0)
 
   const projectId = project?.id
-  const handleCompletedRender = useEffectEvent(onReloadProjects)
+  const handleFinishedRender = useEffectEvent((finished: VideoStudioRenderJobSnapshot) => {
+    setCompRefreshTick((tick) => tick + 1)
+    onRenderFinished(finished)
+  })
 
   useEffect(() => {
     mounted.current = true
@@ -134,7 +132,7 @@ export function useVideoStudioProduction(params: {
     return () => {
       cancelled = true
     }
-  }, [target, pairingRevision, projectId, compRefreshTick])
+  }, [target, pairingRevision, projectId, params.briefRevision, compRefreshTick])
 
   useEffect(() => {
     if (!projectId) {
@@ -143,13 +141,13 @@ export function useVideoStudioProduction(params: {
     return subscribeProductionProjectStream({
       target,
       projectId,
-      lastJobStatusRef,
+      lastFinishedRenderId,
       setEngines: () => {},
       setJob,
       setCheckResult,
       setPreview,
       setSelectedRenderId,
-      onCompletedRender: handleCompletedRender,
+      onRenderFinished: handleFinishedRender,
       onExternalEdit: (paths) => {
         setExternalChangedPaths(paths)
         setCompRefreshTick((n) => n + 1)
@@ -198,8 +196,8 @@ export function useVideoStudioProduction(params: {
   }
 
   return {
-    engines: activeProbe.engines,
-    probingEngines: activeProbe.probingEngines,
+    engines: engineProbe.engines,
+    probingEngines: engineProbe.probingEngines,
     composition,
     checkResult,
     job,
@@ -215,26 +213,31 @@ export function useVideoStudioProduction(params: {
       setCompRefreshTick((n) => n + 1)
     },
     recheckEngines: () => {
-      activeProbe.reprobeEngines()
+      engineProbe.reprobeEngines()
       setCompRefreshTick((n) => n + 1)
     },
-    scaffoldComposition: (overwrite = false) =>
+    scaffoldComposition: (overwrite = false, fromStoryboard = false, onSuccess) =>
       runAction('scaffold', async (id) => {
         const next = await scaffoldVideoStudioCompositionForTarget(
           target,
-          { projectId: id, overwrite },
+          { projectId: id, overwrite, ...(fromStoryboard ? { fromStoryboard } : {}) },
           pairingRevision
         )
         if (mounted.current) {
           setComposition(next)
+          onSuccess?.()
         }
       }),
     openInWorkspace: () =>
       runAction('openWorkspace', (id) =>
         openVideoStudioWorkspaceInApp({ target, pairingRevision, hostId, projectId: id })
       ),
+    prepareRepairWorkspace: projectId
+      ? () => prepareVideoStudioWorkspace({ target, pairingRevision, hostId, projectId })
+      : undefined,
     runCheck: () =>
       runAction('check', async (id) => {
+        setCheckResult(null)
         const result = await checkVideoStudioCompositionForTarget(
           target,
           { projectId: id },
@@ -242,6 +245,7 @@ export function useVideoStudioProduction(params: {
         )
         if (mounted.current) {
           setCheckResult(result)
+          setCompRefreshTick((tick) => tick + 1)
         }
       }),
     startPreview: () =>
@@ -270,15 +274,20 @@ export function useVideoStudioProduction(params: {
         },
         false
       ),
-    startRender: (quality) =>
+    startRender: (quality, options) =>
       runAction('render', async (id) => {
         const { job: started } = await startVideoStudioRenderForTarget(
           target,
-          { projectId: id, quality },
+          { projectId: id, quality, ...options },
           pairingRevision
         )
         if (mounted.current) {
-          setJob(started)
+          setJob((current) =>
+            current &&
+            (current.renderId === started.renderId || current.startedAt > started.startedAt)
+              ? current
+              : started
+          )
         }
       }),
     cancelRender: () => {

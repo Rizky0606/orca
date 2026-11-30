@@ -3423,13 +3423,6 @@
       "suspendExitedWithoutCode": "Suspend exited with code unknown."
     }
   },
-  "generalChat": {
-    "mode": {
-      "deepResearch": "Deep Research",
-      "normal": "Normal",
-      "webSearch": "Web Search"
-    }
-  },
   "jira": {
     "workspace": {
       "linkedCount_one": "{{count}} workspace linked to {{key}}",

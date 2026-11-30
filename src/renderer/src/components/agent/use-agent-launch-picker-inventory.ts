@@ -32,6 +32,7 @@ import { structuredAgentSessionTargetForHost } from '@/runtime/native-chat/sessi
 import { readHostStructuredAgentsForRuntime } from '@/runtime/native-chat/agent-catalogs/host-structured-agents'
 import type { RuntimeGitContext } from '@/runtime/source-control/git/runtime-git-client-context'
 import { resolveWorktreeModelDiscoveryRuntime } from '../native-chat/session/options/catalog/native-chat-session-option-discovery'
+import { scopeWorktreeExecutionHost } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 import { agentPickerListsCliModels } from './agent-launch-picker-cli-model-catalog'
 import {
   agentPickerModelCatalogReads,
@@ -159,9 +160,10 @@ export function useAgentLaunchPickerInventorySource(
   // Without a concrete workspace, CLI discovery can only ask this machine, so other hosts keep the seed.
   // SSH discovery has no route yet, so SSH workspaces keep it too.
   const discoveryWorktreeId = draftTarget.worktreeId ?? null
+  const ownerState = scopeWorktreeExecutionHost(state, discoveryWorktreeId, hostId)
   const ownerRuntime =
     discoveryWorktreeId || target?.kind === 'local'
-      ? resolveWorktreeModelDiscoveryRuntime(store.getState(), discoveryWorktreeId)
+      ? resolveWorktreeModelDiscoveryRuntime(ownerState, discoveryWorktreeId)
       : null
   const cliDiscoveryRuntime: RuntimeGitContext | null =
     !ownerRuntime || ownerRuntime.connectionId

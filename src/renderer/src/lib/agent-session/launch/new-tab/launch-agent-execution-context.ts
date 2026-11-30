@@ -14,6 +14,7 @@ import {
 } from '@/runtime/hosts/platform/execution-host-facts'
 import type { ExecutionHostPlatformFact } from '@/runtime/hosts/platform/execution-host-platform-fact'
 import type { useAppStore } from '@/store/index'
+import { scopeWorktreeExecutionHost } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 
 export type AgentLaunchExecutionContext = {
   /** `undefined` means rival host rows disagree, which is not evidence of a remote. */
@@ -29,13 +30,7 @@ export function agentTabLaunchStore(
   store: ReturnType<typeof useAppStore.getState>,
   args: Pick<LaunchAgentInNewTabArgs, 'worktreeId' | 'workspaceExecutionHostId'>
 ): ReturnType<typeof useAppStore.getState> {
-  return args.workspaceExecutionHostId
-    ? {
-        ...store,
-        activeWorktreeId: args.worktreeId,
-        activeWorkspaceExecutionHostId: args.workspaceExecutionHostId
-      }
-    : store
+  return scopeWorktreeExecutionHost(store, args.worktreeId, args.workspaceExecutionHostId)
 }
 
 /** Preparation returns facts; the launch action owns failure presentation. */

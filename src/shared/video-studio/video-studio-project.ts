@@ -1,5 +1,6 @@
 import * as z from 'zod'
 import { createSafeResourceIdSchema } from './video-studio-identifiers'
+import { VideoStudioRenderReviewSchema } from './video-studio-render-review'
 
 export const VideoStudioProjectId = z.string().refine((value) => value.trim().length > 0)
 
@@ -21,6 +22,9 @@ export const VideoStudioRenderRecordSchema = z.object({
   height: z.number().int().positive(),
   fps: z.number().int().min(12).max(120),
   sizeBytes: z.number().int().nonnegative(),
+  renderTimeMs: z.number().nonnegative().optional(),
+  sourceStartSeconds: z.number().nonnegative().optional(),
+  review: VideoStudioRenderReviewSchema.optional(),
   createdAt: z.number()
 })
 export type VideoStudioRenderRecord = z.infer<typeof VideoStudioRenderRecordSchema>

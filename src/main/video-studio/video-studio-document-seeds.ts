@@ -4,6 +4,7 @@ import {
   type VideoStudioProject
 } from '../../shared/video-studio/video-studio-project'
 import type { StyleProfile } from '../../shared/video-studio/video-studio-style-contract'
+import type { SceneSpec } from '../../shared/video-studio/video-studio-storyboard-contract'
 import { assertSafeStyleProfileTokens } from './style/style-token-validation'
 
 /** Escapes HTML special characters in user-derived strings embedded in HTML or Markdown seeds. */
@@ -24,6 +25,22 @@ function safeInlineText(text: string): string {
   return escapeHtml(text)
     .replace(/\r?\n+/g, ' ')
     .trim()
+}
+
+export function buildStoryboardScriptSeed(
+  title: string,
+  frames: readonly Pick<SceneSpec, 'frameNumber' | 'title' | 'sceneId'>[]
+): string {
+  return [
+    `# Narration Script — ${title}`,
+    '',
+    ...frames.flatMap((frame) => [
+      `## Frame ${frame.frameNumber} — ${frame.title}`,
+      '',
+      `_Add timed voiceover narration for \`${frame.sceneId}\` here._`,
+      ''
+    ])
+  ].join('\n')
 }
 
 /** Generates the initial modular Markdown and JSON seed files for a Video Studio project. */

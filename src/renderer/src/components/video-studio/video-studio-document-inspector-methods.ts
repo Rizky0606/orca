@@ -1,3 +1,8 @@
+import {
+  synthesizeVideoStudioNarrationForTarget,
+  updateVideoStudioVoiceProfileForTarget,
+  updateVideoStudioAudioMixForTarget
+} from '@/runtime/video-studio/video-studio-documents-client'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import {
   addVideoStudioStoryboardFrameForTarget,
@@ -24,6 +29,9 @@ type DocumentMethodSlice = Pick<
   VideoStudioInspectorController,
   | 'updateBrief'
   | 'updateScript'
+  | 'updateVoiceProfile'
+  | 'updateAudioMix'
+  | 'synthesizeNarration'
   | 'upsertSource'
   | 'deleteSource'
   | 'addFrame'
@@ -50,6 +58,45 @@ export function createVideoStudioDocumentInspectorMethods(params: {
   const docRev = (name: string) => bundle.documents?.revisions[name]
 
   return {
+    updateAudioMix: (audioMix) =>
+      forProject(
+        'updateAudioMix',
+        async (id) => {
+          await updateVideoStudioAudioMixForTarget(
+            target,
+            { projectId: id, audioMix, expectedRevision: docRev('STORYBOARD.md') },
+            pairingRevision
+          )
+          return true
+        },
+        false
+      ),
+    updateVoiceProfile: (voiceProfile) =>
+      forProject(
+        'updateVoiceProfile',
+        async (id) => {
+          await updateVideoStudioVoiceProfileForTarget(
+            target,
+            { projectId: id, voiceProfile, expectedRevision: docRev('STORYBOARD.md') },
+            pairingRevision
+          )
+          return true
+        },
+        false
+      ),
+    synthesizeNarration: (sceneId) =>
+      forProject(
+        'synthesizeNarration',
+        async (id) => {
+          await synthesizeVideoStudioNarrationForTarget(
+            target,
+            { projectId: id, sceneId, expectedRevision: docRev('STORYBOARD.md') },
+            pairingRevision
+          )
+          return true
+        },
+        false
+      ),
     updateBrief: (input) =>
       forProject(
         'updateBrief',

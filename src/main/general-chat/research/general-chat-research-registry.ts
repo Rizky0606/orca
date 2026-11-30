@@ -26,8 +26,7 @@ export async function openGeneralChatDeepResearchManager(
     manager = new GeneralChatDeepResearchManager(key, {
       searchService: options?.searchService ?? new GeneralChatWebSearchService(),
       sourceStore: options?.sourceStore,
-      jobStore: options?.jobStore,
-      generateText: options?.generateText
+      jobStore: options?.jobStore
     })
     managers.set(key, manager)
   }

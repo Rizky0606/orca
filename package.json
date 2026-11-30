@@ -10,6 +10,8 @@
   },
   "main": "./out/main/index.js",
   "scripts": {
+    "video-studio:benchmark": "tsx config/scripts/video-studio/benchmark-render.mts",
+    "video-studio:repair": "tsx config/scripts/video-studio/repair-storyboard.mts",
     "check:dependencies": "pnpm run build:packages && node config/scripts/dependency-security/audit-tools/check-dependency-security.mjs",
     "install:release": "pnpm install --frozen-lockfile --cpu=current,x64,arm64",
     "audit:perf": "oxlint --config config/oxlint-performance-audit.json --format json src",

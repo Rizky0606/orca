@@ -1,4 +1,5 @@
 import * as z from 'zod'
+import { StoryboardAudioMixSchema } from './video-studio-audio-mix'
 import { VideoStudioEngineSchema, VideoStudioProjectId } from './video-studio-project'
 import {
   ProjectExecutionTrustStateSchema,
@@ -12,6 +13,7 @@ import {
   VideoStudioResearchSourceSchema,
   VideoStudioVerificationStatusSchema
 } from './video-studio-storyboard-contract'
+import { VoiceProfileSchema } from './video-studio-voice-profile'
 
 // ─── Method name constants ────────────────────────────────────────────────────
 
@@ -26,6 +28,34 @@ export const VIDEO_STUDIO_ADD_STORYBOARD_FRAME_METHOD = 'videoStudio.addStoryboa
 export const VIDEO_STUDIO_PATCH_STORYBOARD_FRAME_METHOD = 'videoStudio.patchStoryboardFrame'
 export const VIDEO_STUDIO_DELETE_STORYBOARD_FRAME_METHOD = 'videoStudio.deleteStoryboardFrame'
 export const VIDEO_STUDIO_REORDER_STORYBOARD_FRAMES_METHOD = 'videoStudio.reorderStoryboardFrames'
+export const VIDEO_STUDIO_UPDATE_VOICE_PROFILE_METHOD = 'videoStudio.updateVoiceProfile'
+export const VIDEO_STUDIO_UPDATE_AUDIO_MIX_METHOD = 'videoStudio.updateAudioMix'
+export const VIDEO_STUDIO_SYNTHESIZE_NARRATION_METHOD = 'videoStudio.synthesizeNarration'
+
+export const VideoStudioUpdateVoiceProfileParams = z.strictObject({
+  projectId: VideoStudioProjectId,
+  voiceProfile: VoiceProfileSchema,
+  expectedRevision: z.string().trim().min(1).optional()
+})
+export type VideoStudioUpdateVoiceProfileParams = z.infer<
+  typeof VideoStudioUpdateVoiceProfileParams
+>
+
+export const VideoStudioUpdateAudioMixParams = z.strictObject({
+  projectId: VideoStudioProjectId,
+  audioMix: StoryboardAudioMixSchema,
+  expectedRevision: z.string().trim().min(1).optional()
+})
+export type VideoStudioUpdateAudioMixParams = z.infer<typeof VideoStudioUpdateAudioMixParams>
+
+export const VideoStudioSynthesizeNarrationParams = z.strictObject({
+  projectId: VideoStudioProjectId,
+  sceneId: SceneIdSchema,
+  expectedRevision: z.string().trim().min(1).optional()
+})
+export type VideoStudioSynthesizeNarrationParams = z.infer<
+  typeof VideoStudioSynthesizeNarrationParams
+>
 
 // ─── Document, Research & Execution Approval Schemas ──────────────────────────
 
@@ -123,6 +153,7 @@ const StoryboardFrameFieldsSchema = z.strictObject({
   camera: z.string().trim().min(1).optional(),
   narrativeRole: z.string().trim().min(1).optional(),
   voiceover: z.string().optional(),
+  voiceoverFile: z.string().trim().max(512).optional(),
   notes: z.string().optional(),
   lockedSections: z.array(z.string().trim().min(1)),
   extra: z.record(z.string(), z.unknown())

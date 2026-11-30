@@ -77,6 +77,7 @@ export type VideoRenderRequest = {
   fileName: string
   quality: VideoStudioRenderQuality
   project: VideoStudioProject
+  workerCount?: number
   startSeconds?: number
   endSeconds?: number
 }

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { AgentType } from '../../../../shared/agent-status/contracts/agent-status-types'
 import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
@@ -5,11 +6,12 @@ import type { NativeChatSession } from '../../../../shared/native-chat/native-ch
 import type { NativeChatContextMenuActions } from './pane/actions/use-native-chat-context-menu'
 
 export type NativeChatStructuredPrepareTurn = (
-  input: { text: string; attachmentCount: number },
+  input: { text: string; hasAttachments: boolean },
   isCurrent: () => boolean
 ) => Promise<{
   text?: string
   intercepted?: boolean
+  onAccepted?: () => void
 }>
 
 export type NativeChatBridgeViewProps = {
@@ -46,6 +48,8 @@ export type NativeChatStructuredViewProps = {
   isFocusedGroup: boolean
   contextMenuActions?: Omit<NativeChatContextMenuActions, 'onPaste'>
   prepareTurn?: NativeChatStructuredPrepareTurn
+  composerTools?: (focusComposer: () => void) => ReactNode
+  composerAccessory?: ReactNode
 }
 
 export type NativeChatResolvedViewProps = {

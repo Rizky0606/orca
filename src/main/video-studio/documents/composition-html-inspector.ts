@@ -75,10 +75,16 @@ export function parseMountedCompositionsFromIndexHtml(indexHtml: string): Mounte
   return mounted
 }
 
-export function parseCompositionDurationFromHtml(html: string): number | null {
+export function parseCompositionDurationFromHtml(
+  html: string,
+  scope: 'first-timed-element' | 'root-composition' = 'first-timed-element'
+): number | null {
   const cleaned = stripHtmlComments(html)
-  const tags = cleaned.match(/<[a-zA-Z0-9-]+\b[^>]*\sdata-duration\s*=[^>]*>/gi) ?? []
-  for (const tag of tags) {
+  const tags =
+    scope === 'root-composition'
+      ? /<[a-zA-Z0-9-]+\b[^>]*\sdata-composition-id\s*=[^>]*>/i.exec(cleaned)
+      : cleaned.match(/<[a-zA-Z0-9-]+\b[^>]*\sdata-duration\s*=[^>]*>/gi)
+  for (const tag of tags ?? []) {
     const rawDur = extractHtmlAttribute(tag, 'data-duration')
     const parsed = rawDur ? parseDurationSeconds(rawDur) : null
     if (parsed !== null) {

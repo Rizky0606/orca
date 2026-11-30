@@ -27,7 +27,7 @@ function buildDeterministicSteps(topic: string, maxSteps: number): DeepResearchP
     },
     {
       title: 'Recent updates and ecosystem adoption',
-      query: `${cleanTopic} latest updates 2026`
+      query: `${cleanTopic} latest updates ${new Date().getUTCFullYear()}`
     },
     {
       title: 'Limitations and open risks',

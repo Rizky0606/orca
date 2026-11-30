@@ -9,6 +9,7 @@ import type { VideoEngineCheckResult } from '../../shared/video-studio/video-stu
 import { computeCompositionDrift } from './documents/video-studio-composition-drift'
 import { computeProjectInputFingerprint } from './engines/project-input-fingerprint'
 import type { VideoEngineAdapter } from './engines/video-render-engine'
+import { inspectMotion3dResearchDraft } from './generation/motion3d-research-draft'
 import { getBuiltinStylePreset } from './style/builtin-style-presets'
 import type { VideoStudioStyleStore } from './style/video-studio-style-store'
 import { inspectVideoStudioCompositionState } from './video-studio-composition-paths'
@@ -184,12 +185,14 @@ export async function buildDetailedCompositionState(params: {
 
 export async function refreshVideoStudioCompositionState(params: {
   projectId: string
+  project: VideoStudioProject | null
   projectDir: string
   previewState: VideoStudioPreviewState
+  trustStore: VideoStudioTrustStore
   lastChecks: Map<string, VideoEngineCheckResult>
   jobs: Map<string, ActiveJobEntry>
 }): Promise<VideoStudioCompositionState> {
-  const { projectId, projectDir, previewState, lastChecks, jobs } = params
+  const { projectId, project, projectDir, previewState, trustStore, lastChecks, jobs } = params
   const detailed = await buildDetailedCompositionState({
     projectDir,
     previewState,
@@ -198,8 +201,18 @@ export async function refreshVideoStudioCompositionState(params: {
   if (detailed.updatedCheck) {
     lastChecks.set(projectId, detailed.updatedCheck)
     const entry = jobs.get(projectId)
-    if (entry?.snapshot.kind === 'check') {
+    if (entry?.snapshot.checkResult) {
       entry.snapshot = { ...entry.snapshot, checkResult: detailed.updatedCheck }
+    }
+  }
+  if (project && detailed.state.initialized) {
+    const draft = await inspectMotion3dResearchDraft(projectDir, project, trustStore).catch(
+      () => null
+    )
+    if (draft?.handoff) {
+      detailed.state.canGenerate3dFromResearch = true
+    } else if (draft) {
+      detailed.state.canGenerate3dFromDraft = true
     }
   }
   return detailed.state

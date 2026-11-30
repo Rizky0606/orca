@@ -1,6 +1,8 @@
 import type { Translate } from '@/i18n/use-translate'
 import { activateAndRevealFolderWorkspaceWithOutcome } from '@/lib/workspace/activation/worktree-activation'
-import { RuntimeRpcCallError } from '@/runtime/rpc/calls/runtime-rpc-result'
+import { findFolderWorkspaceOwner } from '@/lib/workspace/ownership/folder-workspace-runtime-owner'
+import { runtimeTargetEnvironmentId } from '@/runtime/rpc/targets/runtime-client-target'
+import { mapProductionRpcError } from './video-studio-production-errors'
 import {
   openVideoStudioCompositionWorkspaceForTarget,
   readVideoStudioRenderOutputChunkForTarget,
@@ -9,15 +11,17 @@ import {
 import { useAppStore } from '@/store'
 import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
-import type { VideoStudioRenderQuality } from '../../../../shared/video-studio/video-studio-project'
 import type {
   VideoStudioCheckResult,
   VideoStudioCompositionState,
   VideoStudioEngineStatus,
   VideoStudioPreviewState,
-  VideoStudioRenderJobSnapshot
+  VideoStudioRenderJobSnapshot,
+  VideoStudioStartRenderParams
 } from '../../../../shared/video-studio/video-studio-rpc-contract'
 import type { ValidationStatus } from '../../../../shared/video-studio/video-studio-validation-contract'
+
+export { mapProductionRpcError }
 
 export type VideoStudioCheckResultView = VideoStudioCheckResult & {
   status?: ValidationStatus
@@ -42,12 +46,20 @@ export type VideoStudioProductionController = {
   externalChangedPaths?: string[]
   dismissExternalChanges?: () => void
   recheckEngines: () => void
-  scaffoldComposition: (overwrite?: boolean) => void
+  scaffoldComposition: (
+    overwrite?: boolean,
+    fromStoryboard?: boolean,
+    onSuccess?: () => void
+  ) => void
   openInWorkspace: () => void
+  prepareRepairWorkspace?: () => Promise<VideoStudioRepairWorkspace>
   runCheck: () => void
   startPreview: () => void
   stopPreview: () => void
-  startRender: (quality: VideoStudioRenderQuality) => void
+  startRender: (
+    quality: VideoStudioStartRenderParams['quality'],
+    options?: Pick<VideoStudioStartRenderParams, 'startSeconds' | 'endSeconds' | 'generate3d'>
+  ) => void
   cancelRender: () => void
   selectRender: (renderId: string) => void
   saveRender: (renderId: string) => void
@@ -161,13 +173,13 @@ export function loadProductionRenderVideo(params: {
 export function subscribeProductionProjectStream(params: {
   target: RuntimeClientTarget
   projectId: string
-  lastJobStatusRef: { current: string | undefined }
+  lastFinishedRenderId: { current: string | undefined }
   setEngines: (engines: VideoStudioEngineStatus[]) => void
   setJob: (job: VideoStudioRenderJobSnapshot | null) => void
   setCheckResult: (checkResult: VideoStudioCheckResult) => void
   setPreview: (preview: VideoStudioPreviewState) => void
   setSelectedRenderId: (renderId: string) => void
-  onCompletedRender: () => void
+  onRenderFinished: (job: VideoStudioRenderJobSnapshot) => void
   onExternalEdit: (changedPaths: string[]) => void
 }): () => void {
   let cancelled = false
@@ -189,10 +201,13 @@ export function subscribeProductionProjectStream(params: {
           params.setCheckResult(nextJob.checkResult)
         }
         params.setPreview(event.previews[params.projectId] ?? { active: false })
-        const prevStatus = params.lastJobStatusRef.current
-        params.lastJobStatusRef.current = nextJob?.status
-        if (nextJob?.status === 'completed' && prevStatus === 'rendering') {
-          params.onCompletedRender()
+        if (
+          nextJob?.kind === 'render' &&
+          nextJob.completedAt !== undefined &&
+          nextJob.renderId !== params.lastFinishedRenderId.current
+        ) {
+          params.lastFinishedRenderId.current = nextJob.renderId
+          params.onRenderFinished(nextJob)
           if (nextJob.record) {
             params.setSelectedRenderId(nextJob.record.id)
           }
@@ -217,21 +232,68 @@ export function subscribeProductionProjectStream(params: {
   }
 }
 
-export async function openVideoStudioWorkspaceInApp(params: {
+export type VideoStudioRepairWorkspace = {
+  worktreeId: string
+  hostId: ExecutionHostId
+  reveal: (providesInitialSurface?: boolean) => boolean
+}
+
+type VideoStudioWorkspaceRequest = {
   target: RuntimeClientTarget
   pairingRevision: number | undefined
   hostId: ExecutionHostId
   projectId: string
-}): Promise<void> {
+}
+
+const openingVideoStudioWorkspaces = new Map<string, Promise<VideoStudioRepairWorkspace>>()
+
+export function prepareVideoStudioWorkspace(params: VideoStudioWorkspaceRequest) {
+  const key = JSON.stringify([params.hostId, params.pairingRevision, params.projectId])
+  const pending = openingVideoStudioWorkspaces.get(key)
+  if (pending) {
+    return pending
+  }
+  const opening = loadVideoStudioWorkspace(params).finally(() => {
+    openingVideoStudioWorkspaces.delete(key)
+  })
+  openingVideoStudioWorkspaces.set(key, opening)
+  return opening
+}
+
+async function loadVideoStudioWorkspace(
+  params: VideoStudioWorkspaceRequest
+): Promise<VideoStudioRepairWorkspace> {
   const opened = await openVideoStudioCompositionWorkspaceForTarget(
     params.target,
     { projectId: params.projectId },
     params.pairingRevision
   )
-  await useAppStore.getState().fetchReposForAllHosts()
-  activateAndRevealFolderWorkspaceWithOutcome(opened.folderWorkspaceId, {
-    executionHostId: params.hostId
-  })
+  const catalogOptions = {
+    runtimeEnvironmentId: runtimeTargetEnvironmentId(params.target),
+    throwOnError: true
+  }
+  await useAppStore.getState().fetchProjectGroups(catalogOptions)
+  await useAppStore.getState().fetchFolderWorkspaces(catalogOptions)
+  if (!findFolderWorkspaceOwner(useAppStore.getState(), opened.folderWorkspaceId, params.hostId)) {
+    throw new Error('video_studio_workspace_unavailable')
+  }
+  return {
+    worktreeId: opened.worktreeId,
+    hostId: params.hostId,
+    reveal: (providesInitialSurface) =>
+      'opened' in
+      activateAndRevealFolderWorkspaceWithOutcome(opened.folderWorkspaceId, {
+        executionHostId: params.hostId,
+        providesInitialSurface
+      })
+  }
+}
+
+export async function openVideoStudioWorkspaceInApp(
+  params: VideoStudioWorkspaceRequest
+): Promise<void> {
+  const workspace = await prepareVideoStudioWorkspace(params)
+  workspace.reveal()
 }
 
 export function releaseVideoObjectUrl(ref: { current: string | null }): void {
@@ -239,54 +301,4 @@ export function releaseVideoObjectUrl(ref: { current: string | null }): void {
     URL.revokeObjectURL(ref.current)
     ref.current = null
   }
-}
-
-export function mapProductionRpcError(t: Translate, reason: unknown): string {
-  const code = reason instanceof RuntimeRpcCallError ? reason.code : undefined
-  if (code === 'video_studio_engine_unavailable') {
-    return t(
-      'videoStudio.engineUnavailableError',
-      'This render engine is unavailable on the host computer.'
-    )
-  }
-  if (code === 'video_studio_job_already_running') {
-    return t(
-      'videoStudio.jobAlreadyRunningError',
-      'A check or render job is already running for this project.'
-    )
-  }
-  if (code === 'video_studio_render_not_found' || code === 'video_studio_render_file_missing') {
-    return t('videoStudio.renderMissingError', 'The rendered video file could not be found.')
-  }
-  if (code === 'video_studio_execution_approval_required') {
-    return t(
-      'videoStudio.executionApprovalRequiredError',
-      'Approve execution for this composition before running Chrome check, preview, or render.'
-    )
-  }
-  if (code === 'video_studio_file_conflict') {
-    return t(
-      'videoStudio.fileConflictError',
-      'Project files changed on disk. Reload the latest state and try again.'
-    )
-  }
-  if (code === 'video_studio_style_readonly') {
-    return t(
-      'videoStudio.styleReadonlyError',
-      'Built-in presets are read-only. Duplicate to your Host Library before saving changes.'
-    )
-  }
-  if (code === 'video_studio_asset_in_use') {
-    return t(
-      'videoStudio.assetInUseError',
-      'This asset is referenced by scenes or HTML/JS files. Use force removal to detach it.'
-    )
-  }
-  if (code === 'video_studio_scene_not_found') {
-    return t('videoStudio.sceneNotFoundError', 'This storyboard frame no longer exists on disk.')
-  }
-  if (code === 'video_studio_style_not_found') {
-    return t('videoStudio.styleNotFoundError', 'The selected style profile could not be found.')
-  }
-  return t('videoStudio.productionActionFailed', 'The video engine could not complete this action.')
 }

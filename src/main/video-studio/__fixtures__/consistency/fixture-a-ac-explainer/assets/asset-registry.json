@@ -12,8 +12,25 @@
       "defaultState": "closed",
       "states": {
         "closed": { "file": "assets/objects/ac_indoor_001/closed.svg" },
-        "cutaway": { "file": "assets/objects/ac_indoor_001/cutaway.svg" },
-        "operating": { "file": "assets/objects/ac_indoor_001/operating.svg" }
+        "cutaway": {
+          "file": "assets/objects/ac_indoor_001/cutaway.svg",
+          "pathMotion": {
+            "viewBox": [0, 0, 640, 420],
+            "paths": { "diagram.flow_path": ["M110 108 H530", "M530 138 H110"] }
+          }
+        },
+        "operating": {
+          "file": "assets/objects/ac_indoor_001/operating.svg",
+          "pathMotion": {
+            "viewBox": [0, 0, 640, 420],
+            "paths": {
+              "diagram.flow_path": [
+                "M90 340 C190 385, 290 385, 390 340",
+                "M250 350 C350 395, 450 395, 550 350"
+              ]
+            }
+          }
+        }
       },
       "components": [
         {

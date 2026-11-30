@@ -1703,6 +1703,7 @@
     "videoStudio.briefAudience",
     "videoStudio.briefMarkdown",
     "videoStudio.briefMessage",
+    "videoStudio.buildFromStoryboard",
     "videoStudio.cancel",
     "videoStudio.capabilityUnavailable",
     "videoStudio.catalogUnreadable",

@@ -19,20 +19,7 @@ export type HyperFramesInvocation = {
   source: 'managed' | 'local-bin' | 'path' | 'npx'
 }
 
-export type ResolveHyperFramesOptions = VideoProbeOptions & {
-  allowNpxFallback?: boolean
-}
-
-function normalizeResolveOptions(
-  options?: boolean | ResolveHyperFramesOptions
-): ResolveHyperFramesOptions {
-  if (typeof options === 'boolean') {
-    return { allowNpxFallback: options }
-  }
-  return options ?? {}
-}
-
-function buildManagedCandidatePaths(options: ResolveHyperFramesOptions): string[] {
+function buildManagedCandidatePaths(options: VideoProbeOptions): string[] {
   const candidates: string[] = []
   if (options.managedPaths) {
     candidates.push(...options.managedPaths)
@@ -53,21 +40,19 @@ function buildManagedCandidatePaths(options: ResolveHyperFramesOptions): string[
   return candidates
 }
 
-export async function resolveHyperFramesInvocation(
+async function resolveHyperFramesInvocation(
   deps: VideoEngineProcessDeps,
-  options?: boolean | ResolveHyperFramesOptions
+  options: VideoProbeOptions = {}
 ): Promise<HyperFramesInvocation | null> {
-  const normalized = normalizeResolveOptions(options)
-
-  for (const candidate of buildManagedCandidatePaths(normalized)) {
+  for (const candidate of buildManagedCandidatePaths(options)) {
     const resolved = await deps.resolveCommand(candidate)
     if (resolved) {
       return { program: resolved, prefixArgs: [], source: 'managed' }
     }
   }
 
-  if (normalized.projectDir) {
-    const localBin = join(normalized.projectDir, 'node_modules', '.bin', 'hyperframes')
+  if (options.projectDir) {
+    const localBin = join(options.projectDir, 'node_modules', '.bin', 'hyperframes')
     const resolvedLocal = await deps.resolveCommand(localBin)
     if (resolvedLocal) {
       return { program: resolvedLocal, prefixArgs: [], source: 'local-bin' }
@@ -75,29 +60,7 @@ export async function resolveHyperFramesInvocation(
   }
 
   const direct = await deps.resolveCommand('hyperframes')
-  if (direct) {
-    return { program: direct, prefixArgs: [], source: 'path' }
-  }
-
-  if (!normalized.allowNpxFallback) {
-    return null
-  }
-
-  const npxBin = await deps.resolveCommand('npx')
-  if (!npxBin) {
-    return null
-  }
-  const npxCheck = await deps
-    .runProcess({
-      program: npxBin,
-      args: ['--no', 'hyperframes', '--version'],
-      timeoutMs: 8000
-    })
-    .catch(() => null)
-  if (npxCheck && npxCheck.code === 0) {
-    return { program: npxBin, prefixArgs: ['--no', 'hyperframes'], source: 'npx' }
-  }
-  return null
+  return direct ? { program: direct, prefixArgs: [], source: 'path' } : null
 }
 
 export async function probeHyperFramesEnvironment(
@@ -109,7 +72,7 @@ export async function probeHyperFramesEnvironment(
     deps.resolveCommand('node'),
     deps.resolveCommand('ffmpeg'),
     deps.resolveCommand('ffprobe'),
-    resolveHyperFramesInvocation(deps, { ...options, allowNpxFallback: true })
+    resolveHyperFramesInvocation(deps, options)
   ])
 
   const missingTools: VideoStudioMissingTool[] = []
@@ -246,8 +209,8 @@ export async function probeHyperFramesEnvironment(
 
   return {
     engine: 'hyperframes',
-    available: true,
-    status: 'ready',
+    available: versionCompatibility === 'exact',
+    status: versionCompatibility === 'exact' ? 'ready' : 'error',
     missingTools: [],
     missingDetails: [],
     doctorOk: true,
@@ -258,4 +221,30 @@ export async function probeHyperFramesEnvironment(
     resolutionSource: hfInvocation.source,
     summary
   }
+}
+
+export async function resolveVerifiedHyperFramesInvocation(
+  deps: VideoEngineProcessDeps,
+  projectDir: string,
+  allowProjectRuntime = true
+): Promise<HyperFramesInvocation> {
+  const invocation = await resolveHyperFramesInvocation(
+    deps,
+    allowProjectRuntime ? { projectDir } : {}
+  )
+  if (!invocation) {
+    throw new Error('video_studio_engine_unavailable')
+  }
+  const version = await deps.runProcess({
+    program: invocation.program,
+    args: [...invocation.prefixArgs, '--version'],
+    timeoutMs: 5000
+  })
+  if (
+    version.code !== 0 ||
+    parseHyperFramesVersionOutput(version.stdout) !== HYPERFRAMES_PINNED_VERSION
+  ) {
+    throw new Error('video_studio_hyperframes_version_unverified')
+  }
+  return invocation
 }

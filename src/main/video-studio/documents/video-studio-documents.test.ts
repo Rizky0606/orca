@@ -105,27 +105,43 @@ describe('Universal Motion Registry status separation', () => {
     const listed = registry.listMotionPresets()
     expect(listed.map((p) => p.id)).toEqual(BUILTIN_MOTION_PRESETS.map((p) => p.id))
 
-    // Built-in knowledge-only / planned presets must NEVER appear when executableOnly: true
-    expect(registry.listMotionPresets({ executableOnly: true })).toEqual([])
-    expect(registry.listMotionPresets({ engine: 'hyperframes', executableOnly: true })).toEqual([])
+    const executable = [
+      'camera.smooth_zoom',
+      'camera.pan',
+      'typography.counter_up',
+      'diagram.flow_path',
+      'chart.line_draw'
+    ]
+    expect(registry.listMotionPresets({ executableOnly: true }).map((preset) => preset.id)).toEqual(
+      executable
+    )
+    expect(
+      registry
+        .listMotionPresets({ engine: 'hyperframes', executableOnly: true })
+        .map((preset) => preset.id)
+    ).toEqual(executable)
     expect(registry.listMotionPresets({ engine: 'remotion', executableOnly: true })).toEqual([])
 
     for (const preset of BUILTIN_STYLE_PRESETS) {
       const check = registry.resolveMotionPresetRefs(preset.motion.motionPresetRefs, 'hyperframes')
       expect(check.unknownIds).toEqual([])
-      expect(check.executableIds).toEqual([])
-      expect(check.nonExecutableIds).toEqual(preset.motion.motionPresetRefs)
+      expect(check.executableIds).toEqual(
+        preset.motion.motionPresetRefs.filter((id) => executable.includes(id))
+      )
+      expect(check.nonExecutableIds).toEqual(
+        preset.motion.motionPresetRefs.filter((id) => !executable.includes(id))
+      )
     }
 
     expect(registry.getPresetStatus('camera.smooth_zoom', 'hyperframes')).toEqual({
       found: true,
-      executionKind: 'knowledge-only',
-      engineStatus: 'knowledge-only',
-      executable: false
+      executionKind: 'executable',
+      engineStatus: 'executable',
+      executable: true
     })
     expect(registry.getPresetStatus('camera.smooth_zoom', 'remotion')).toEqual({
       found: true,
-      executionKind: 'knowledge-only',
+      executionKind: 'executable',
       engineStatus: 'planned',
       executable: false
     })
@@ -146,12 +162,29 @@ describe('Universal Motion Registry status separation', () => {
     const extended = new UniversalMotionRegistry([...BUILTIN_MOTION_PRESETS, customExecutable])
     expect(
       extended.listMotionPresets({ engine: 'hyperframes', executableOnly: true }).map((p) => p.id)
-    ).toEqual(['custom.fade_in'])
+    ).toEqual([...executable, 'custom.fade_in'])
     expect(extended.listMotionPresets({ engine: 'remotion', executableOnly: true })).toEqual([])
   })
 })
 
 describe('STORYBOARD.md Frame round-trip, ProjectDocumentsStore & Composition Drift', () => {
+  it('preserves the authored storyboard body when saving audio mix settings', async () => {
+    const body =
+      '\r\n<!-- Editorial notes -->\r\n\r\n## Frame 7 - Opening\r\n\r\n- duration: 4s\r\n'
+    const path = join(projectDir, 'STORYBOARD.md')
+    await mkdir(projectDir, { recursive: true })
+    await writeFile(path, `---\r\naudio_mix: invalid\r\n---\r\n${body}`)
+
+    const documents = new VideoStudioProjectDocumentsStore(profileDir)
+    const result = await documents.updateAudioMix({
+      projectId: mockProject.id,
+      audioMix: { narrationVolume: 0.7, musicVolume: 0.3, duckDuringNarration: true }
+    })
+
+    expect((await readFile(path, 'utf8')).split('---\r\n').at(-1)).toBe(body)
+    expect(result.storyboard.frontmatter.extra?.audio_mix).toBeUndefined()
+  })
+
   it('round-trips verbatim HyperFrames ## Frame N fixture across reorder/rename preserving scene_id, ## Locked, extra YAML, and CRLF', async () => {
     const parsed = StoryboardDocumentSchema.parse(
       parseStoryboardMarkdown(VERBATIM_HYPERFRAMES_STORYBOARD_CRLF)
@@ -394,14 +427,7 @@ describe('STORYBOARD.md Frame round-trip, ProjectDocumentsStore & Composition Dr
     const cleanDrift = await computeCompositionDrift(projectDir)
     expect(cleanDrift.inSync).toBe(true)
     expect(cleanDrift.hasWarnings).toBe(false)
-    expect(cleanDrift.items).toEqual([
-      expect.objectContaining({
-        kind: 'non-executable-motion-preset',
-        severity: 'info',
-        presetId: 'camera.smooth_zoom',
-        presetStatus: 'knowledge-only'
-      })
-    ])
+    expect(cleanDrift.items).toEqual([])
 
     await writeFile(
       join(projectDir, 'compositions', '01-opening.html'),
@@ -430,7 +456,7 @@ describe('STORYBOARD.md Frame round-trip, ProjectDocumentsStore & Composition Dr
         '- engine: hyperframes',
         '- src: compositions/01-opening.html',
         '- assets:',
-        '- motion_presets: camera.smooth_zoom, unknown.magic_fx',
+        '- motion_presets: typography.word_highlight, unknown.magic_fx',
         '',
         '## Frame 2 — Detail',
         '',
@@ -489,7 +515,7 @@ describe('STORYBOARD.md Frame round-trip, ProjectDocumentsStore & Composition Dr
         expect.objectContaining({
           kind: 'non-executable-motion-preset',
           sceneId: 'scene_01',
-          presetId: 'camera.smooth_zoom',
+          presetId: 'typography.word_highlight',
           presetStatus: 'knowledge-only'
         })
       ])

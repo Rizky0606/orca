@@ -9,6 +9,7 @@ import {
 } from './video-studio-project'
 import { StyleIdSchema } from './video-studio-style-contract'
 import {
+  VideoEngineCheckResultSchema,
   VideoStudioCheckFindingSchema,
   VideoStudioCheckResultSchema,
   VideoStudioEngineStatusSchema,
@@ -103,6 +104,8 @@ export const VideoStudioCompositionStateSchema = z.object({
   previewUrl: z.string().optional(),
   checkStale: z.boolean().optional(),
   currentInputFingerprint: z.string().optional(),
+  canGenerate3dFromResearch: z.boolean().optional(),
+  canGenerate3dFromDraft: z.boolean().optional(),
   drift: VideoStudioCompositionDriftSummarySchema.optional()
 })
 export type VideoStudioCompositionState = z.infer<typeof VideoStudioCompositionStateSchema>
@@ -115,6 +118,7 @@ export const VideoStudioGetCompositionStateResult = VideoStudioCompositionStateS
 export const VideoStudioScaffoldCompositionParams = z.strictObject({
   projectId: VideoStudioProjectId,
   overwrite: z.boolean().optional(),
+  fromStoryboard: z.boolean().optional(),
   styleProfileId: StyleIdSchema.optional()
 })
 export const VideoStudioScaffoldCompositionResult = VideoStudioCompositionStateSchema
@@ -132,7 +136,9 @@ export const VideoStudioOpenCompositionWorkspaceResult = z.object({
 export const VideoStudioCheckCompositionParams = z.strictObject({
   projectId: VideoStudioProjectId
 })
-export const VideoStudioCheckCompositionResult = VideoStudioCheckResultSchema
+export const VideoStudioCheckCompositionResult = VideoEngineCheckResultSchema.or(
+  VideoStudioCheckResultSchema
+)
 
 // ─── Preview ──────────────────────────────────────────────────────────────────
 
@@ -180,7 +186,7 @@ export const VideoStudioRenderJobSnapshotSchema = z.object({
   completedAt: z.number().optional(),
   error: z.string().optional(),
   record: VideoStudioRenderRecordSchema.optional(),
-  checkResult: VideoStudioCheckResultSchema.optional()
+  checkResult: VideoStudioCheckCompositionResult.optional()
 })
 export type VideoStudioRenderJobSnapshot = z.infer<typeof VideoStudioRenderJobSnapshotSchema>
 
@@ -188,6 +194,7 @@ export const VideoStudioStartRenderParams = z
   .strictObject({
     projectId: VideoStudioProjectId,
     quality: VideoStudioRenderQualitySchema.default('looks'),
+    generate3d: z.boolean().optional(),
     startSeconds: z.number().nonnegative().optional(),
     endSeconds: z.number().positive().optional()
   })
@@ -199,6 +206,10 @@ export const VideoStudioStartRenderParams = z
       path: ['endSeconds']
     }
   )
+  .refine((v) => !v.generate3d || (v.startSeconds === undefined && v.endSeconds === undefined), {
+    message: 'Automatic 3D generation renders the full video',
+    path: ['generate3d']
+  })
 export const VideoStudioStartRenderResult = z.object({
   job: VideoStudioRenderJobSnapshotSchema
 })

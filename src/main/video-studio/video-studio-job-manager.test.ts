@@ -37,6 +37,21 @@ const sampleProject = (
 
 let profileDir: string
 
+const passedCheck: VideoRenderEngineAdapter['checkProject'] = async (dir) => ({
+  passed: true,
+  errors: [],
+  warnings: [],
+  summary: 'ok',
+  checkedAt: 1_700_000_000_000,
+  status: 'passed',
+  engine: 'hyperframes',
+  inputFingerprint: (await computeProjectInputFingerprint(dir)).inputFingerprint,
+  findings: [],
+  skippedChecks: [],
+  sectionStatuses: {},
+  productionGate: { allowed: true, blockingReasons: [] }
+})
+
 beforeEach(async () => {
   profileDir = await mkdtemp(join(tmpdir(), 'orca-vs-jobs-'))
 })
@@ -47,6 +62,51 @@ afterEach(async () => {
 })
 
 describe('VideoStudioJobManager', () => {
+  it('blocks rendering after a partial validation', async () => {
+    const projectDir = resolveVideoStudioProjectDir(profileDir, 'p-partial')
+    await mkdir(projectDir, { recursive: true })
+    await writeFile(join(projectDir, 'hyperframes.json'), '{}')
+    await writeFile(join(projectDir, 'index.html'), '<html></html>')
+    const trustStore = new VideoStudioTrustStore(profileDir)
+    await trustStore.approveProjectExecution({
+      projectId: 'p-partial',
+      projectDir,
+      trustState: 'approved-render'
+    })
+    const renderProject = vi.fn()
+    const adapter: VideoRenderEngineAdapter = {
+      id: 'hyperframes',
+      probeEnvironment: vi.fn(),
+      scaffoldProject: vi.fn(),
+      checkProject: vi.fn(async (dir) => ({
+        passed: true,
+        errors: [],
+        warnings: [],
+        summary: 'Browser checks skipped',
+        checkedAt: 1_700_000_000_000,
+        status: 'partial' as const,
+        engine: 'hyperframes' as const,
+        inputFingerprint: (await computeProjectInputFingerprint(dir)).inputFingerprint,
+        findings: [],
+        skippedChecks: ['browser'],
+        sectionStatuses: {},
+        productionGate: { allowed: false, blockingReasons: ['Browser checks skipped'] }
+      })),
+      startPreview: vi.fn(),
+      renderProject
+    }
+    const manager = await openVideoStudioJobManager(profileDir, { getAdapter: () => adapter })
+    const project = sampleProject('p-partial')
+    await expect(manager.startRender(project, 'looks')).rejects.toThrow(
+      'video_studio_validation_required'
+    )
+    await manager.runCheck(project, { browser: false })
+    await expect(manager.startRender(project, 'looks')).rejects.toThrow(
+      'video_studio_validation_required'
+    )
+    expect(renderProject).not.toHaveBeenCalled()
+  })
+
   it('enforces single active job per project while allowing distinct projects concurrently', async () => {
     const blockers = new Map<string, () => void>()
     const adapter: VideoRenderEngineAdapter = {
@@ -58,7 +118,7 @@ describe('VideoStudioJobManager', () => {
         files: ['hyperframes.json', 'index.html'],
         previewActive: false
       }),
-      checkProject: vi.fn(),
+      checkProject: passedCheck,
       startPreview: vi.fn(),
       renderProject: vi.fn((_dir, req) => {
         return new Promise<VideoStudioRenderRecord>((resolve) => {
@@ -105,6 +165,8 @@ describe('VideoStudioJobManager', () => {
       getAdapter: () => adapter
     })
 
+    await manager.runCheck(sampleProject(p1))
+    await manager.runCheck(sampleProject(p2))
     await manager.startRender(sampleProject(p1), 'looks')
     await expect(manager.startRender(sampleProject(p1), 'looks')).rejects.toThrow(
       'video_studio_job_already_running'
@@ -131,7 +193,7 @@ describe('VideoStudioJobManager', () => {
         files: [],
         previewActive: false
       }),
-      checkProject: vi.fn(),
+      checkProject: passedCheck,
       startPreview: vi.fn(),
       renderProject: vi.fn(async (_dir, _req, _deps, onProgress, signal) => {
         if (signal) {
@@ -155,6 +217,7 @@ describe('VideoStudioJobManager', () => {
     })
     const revBefore = manager.revisions.next()
 
+    await manager.runCheck(sampleProject('p-log'))
     await manager.startRender(sampleProject('p-log'), 'looks')
     await vi.waitFor(() => expect(adapter.renderProject).toHaveBeenCalled())
 
@@ -181,7 +244,7 @@ describe('VideoStudioJobManager', () => {
         files: [],
         previewActive: false
       }),
-      checkProject: vi.fn(),
+      checkProject: passedCheck,
       startPreview: vi.fn().mockResolvedValue({
         state: { active: true, url: 'http://127.0.0.1:4100/#project/', port: 4100 },
         stop: stopPreview
@@ -216,6 +279,7 @@ describe('VideoStudioJobManager', () => {
       getAdapter: () => adapter
     })
 
+    await manager.runCheck(sampleProject(projectId))
     await manager.startRender(sampleProject(projectId), 'delivery')
     await vi.waitFor(() => {
       expect(manager.getJobSnapshot(projectId)?.status).toBe('completed')

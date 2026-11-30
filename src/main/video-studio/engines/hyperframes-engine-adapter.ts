@@ -12,11 +12,12 @@ import {
 } from './hyperframes-cli-parsers'
 import {
   probeHyperFramesEnvironment,
-  resolveHyperFramesInvocation
+  resolveVerifiedHyperFramesInvocation
 } from './hyperframes-environment-probe'
 import { launchHyperFramesPreviewProcess } from './hyperframes-preview-launch'
 import { computeProjectInputFingerprint } from './project-input-fingerprint'
 import { probeRenderMediaMetadata } from './render-media-metadata'
+import { readExpectedRenderDuration, reviewRenderOutput } from './review-render-output'
 import type {
   EngineCapabilities,
   VideoCheckOptions,
@@ -97,13 +98,7 @@ export function createHyperFramesEngineAdapter(): VideoEngineAdapter {
     ) {
       const { signal, browser } = normalizeCheckOptions(signalOrOptions)
       await deps.hydrateShellPath(false)
-      const invocation = await resolveHyperFramesInvocation(deps, {
-        allowNpxFallback: true,
-        projectDir
-      })
-      if (!invocation) {
-        throw new Error('video_studio_engine_unavailable')
-      }
+      const invocation = await resolveVerifiedHyperFramesInvocation(deps, projectDir, browser)
       const { inputFingerprint, revisions } = await computeProjectInputFingerprint(projectDir)
       const started = Date.now()
       const cliArgs =
@@ -143,13 +138,7 @@ export function createHyperFramesEngineAdapter(): VideoEngineAdapter {
     ): Promise<VideoStudioPreviewHandle> {
       const options = normalizePreviewOptions(signalOrOptions)
       await deps.hydrateShellPath(false)
-      const invocation = await resolveHyperFramesInvocation(deps, {
-        allowNpxFallback: true,
-        projectDir
-      })
-      if (!invocation) {
-        throw new Error('video_studio_engine_unavailable')
-      }
+      const invocation = await resolveVerifiedHyperFramesInvocation(deps, projectDir)
       return launchHyperFramesPreviewProcess({
         projectDir,
         invocation,
@@ -167,14 +156,9 @@ export function createHyperFramesEngineAdapter(): VideoEngineAdapter {
       signal?: AbortSignal
     ): Promise<VideoStudioRenderRecord> {
       await deps.hydrateShellPath(false)
-      const invocation = await resolveHyperFramesInvocation(deps, {
-        allowNpxFallback: true,
-        projectDir
-      })
-      if (!invocation) {
-        throw new Error('video_studio_engine_unavailable')
-      }
-      const outputPath = resolveVideoStudioRenderOutputFile(projectDir, request.fileName)
+      const invocation = await resolveVerifiedHyperFramesInvocation(deps, projectDir)
+      const outputPath = await resolveVideoStudioRenderOutputFile(projectDir, request.fileName)
+      const expectedDuration = await readExpectedRenderDuration(projectDir, request)
       const renderArgs = [
         ...invocation.prefixArgs,
         'render',
@@ -185,12 +169,16 @@ export function createHyperFramesEngineAdapter(): VideoEngineAdapter {
         '--output',
         `renders/${request.fileName}`
       ]
+      if (request.workerCount !== undefined) {
+        renderArgs.push('--workers', String(request.workerCount))
+      }
       if (typeof request.startSeconds === 'number' && Number.isFinite(request.startSeconds)) {
         renderArgs.push('--start', String(request.startSeconds))
       }
       if (typeof request.endSeconds === 'number' && Number.isFinite(request.endSeconds)) {
         renderArgs.push('--end', String(request.endSeconds))
       }
+      const renderStarted = performance.now()
       const res = await deps.runProcessStreaming({
         program: invocation.program,
         args: renderArgs,
@@ -204,6 +192,10 @@ export function createHyperFramesEngineAdapter(): VideoEngineAdapter {
           }
         }
       })
+      const renderTimeMs = performance.now() - renderStarted
+      if ((await resolveVideoStudioRenderOutputFile(projectDir, request.fileName)) !== outputPath) {
+        throw new Error('video_studio_invalid_render_file')
+      }
 
       if (signal?.aborted) {
         await deps.removeFile(outputPath).catch(() => {})
@@ -219,12 +211,25 @@ export function createHyperFramesEngineAdapter(): VideoEngineAdapter {
         await deps.removeFile(outputPath).catch(() => {})
         throw new Error('video_studio_render_empty_output')
       }
-      const { width, height, durationSeconds } = await probeRenderMediaMetadata(
+      onProgress({ stageLabel: 'review' })
+      const { width, height, durationSeconds, observed, unreadable } =
+        await probeRenderMediaMetadata(projectDir, outputPath, request.project, deps, signal)
+      const review = await reviewRenderOutput({
         projectDir,
         outputPath,
-        request.project,
-        deps
-      )
+        observed,
+        unreadable,
+        expectedDuration,
+        expectedFps: request.project.fps,
+        deps,
+        signal
+      }).catch(async (error: unknown) => {
+        if (signal?.aborted) {
+          await deps.removeFile(outputPath).catch(() => {})
+          throw new Error('video_studio_render_cancelled')
+        }
+        throw error
+      })
       return {
         id: request.renderId,
         engine: 'hyperframes',
@@ -235,6 +240,9 @@ export function createHyperFramesEngineAdapter(): VideoEngineAdapter {
         height,
         fps: request.project.fps,
         sizeBytes: fileStats.size,
+        renderTimeMs,
+        sourceStartSeconds: request.startSeconds,
+        review,
         createdAt: Date.now()
       }
     }

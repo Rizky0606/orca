@@ -274,7 +274,7 @@ it('validates render ownership, bounds chunk sizes, and streams exact MP4 bytes'
   const projectDir = resolveVideoStudioProjectDir(runtime.path, projectId)
   await mkdir(join(projectDir, 'renders'), { recursive: true })
   const mp4Bytes = Buffer.from('0123456789ABCDEF', 'utf8')
-  await writeFile(resolveVideoStudioRenderOutputFile(projectDir, 'r1.mp4'), mp4Bytes)
+  await writeFile(await resolveVideoStudioRenderOutputFile(projectDir, 'r1.mp4'), mp4Bytes)
   const catalog = await openVideoStudioCatalog(runtime.path)
   await catalog.appendRender(projectId, {
     id: 'r1',
@@ -333,9 +333,15 @@ it('handles StyleProfile, MotionRegistry, Documents, Research, Storyboard, and e
   expect(
     expectOkResult(
       await runtime.call('videoStudio.listMotionPresets', { executableOnly: true }),
-      z.object({ presets: z.array(z.unknown()) })
-    ).presets
-  ).toEqual([])
+      z.object({ presets: z.array(z.object({ id: z.string() })) })
+    ).presets.map((preset) => preset.id)
+  ).toEqual([
+    'camera.smooth_zoom',
+    'camera.pan',
+    'typography.counter_up',
+    'diagram.flow_path',
+    'chart.line_draw'
+  ])
 
   const styles = expectOkResult(
     await runtime.call('videoStudio.listStyleProfiles', {}),

@@ -19,10 +19,7 @@ import { GeneralChatConversationList } from './GeneralChatConversationList'
 import { GeneralChatEmptyState } from './GeneralChatEmptyState'
 import { GeneralChatTranscriptPane } from './GeneralChatTranscriptPane'
 import type { useGeneralChatController } from './use-general-chat-controller'
-import {
-  useGeneralChatResearch,
-  type GeneralChatResearchController
-} from './use-general-chat-research'
+import type { GeneralChatResearchController } from './use-general-chat-research'
 
 export function GeneralChatAvailable({
   controller,
@@ -64,15 +61,6 @@ export function GeneralChatAvailable({
     retryHome
   } = controller
   const activeSessionId = conversation?.sessionId
-  const liveResearch = useGeneralChatResearch({
-    sessionId: activeSessionId,
-    agent: conversation?.agent,
-    target,
-    hostId,
-    pairingRevision,
-    enabled: !researchOverride
-  })
-  const research = researchOverride ?? liveResearch
   useLayoutEffect(() => {
     if (activeSessionId && returnFocus.current && backButton.current?.getClientRects().length) {
       transcriptTitle.current?.focus({ preventScroll: true })
@@ -241,9 +229,12 @@ export function GeneralChatAvailable({
       </aside>
       {conversation ? (
         <GeneralChatTranscriptPane
+          key={conversation.sessionId}
           conversation={conversation}
           target={target}
-          research={research}
+          hostId={hostId}
+          pairingRevision={pairingRevision}
+          researchOverride={researchOverride}
           transcriptTitleId={transcriptTitleId}
           transcriptTitleRef={transcriptTitle}
           backButtonRef={backButton}

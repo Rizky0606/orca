@@ -40,6 +40,32 @@ afterEach(async () => {
 })
 
 describe('Built-in StyleProfile presets and CSS/HTML token validation', () => {
+  it('updates scaffold colors while preserving a customized opening composition', async () => {
+    const store = new VideoStudioStyleStore(profileDir)
+    await scaffoldHyperFramesComposition(projectDir, mockProject)
+    const index = join(projectDir, 'index.html')
+    const opening = join(projectDir, 'compositions', '01-opening.html')
+
+    await store.applyStyleProfileToProject({
+      projectId: mockProject.id,
+      styleId: 'clean-editorial-01'
+    })
+    expect(await readFile(index, 'utf8')).toContain('--hf-bg: #FAF9F6')
+    const customized = (await readFile(opening, 'utf8')).replace(
+      'Orca Video Studio',
+      'Custom title'
+    )
+    expect(customized).toContain('background: #FAF9F6')
+    await writeFile(opening, customized)
+
+    await store.updateProjectStyleTokens({
+      projectId: mockProject.id,
+      tokens: { visual: { palette: { background: '#FFFFFF' } } }
+    })
+    expect(await readFile(index, 'utf8')).toContain('--hf-bg: #FFFFFF')
+    expect(await readFile(opening, 'utf8')).toBe(customized)
+  })
+
   it('defines technical-explainer-01 and clean-editorial-01 with full 9-block schemas and shared single source of truth', () => {
     expect(BUILTIN_STYLE_PRESETS.map((preset) => preset.id)).toEqual([
       'technical-explainer-01',

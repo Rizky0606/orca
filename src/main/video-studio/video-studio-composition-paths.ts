@@ -4,7 +4,11 @@ import type {
   VideoStudioCompositionState,
   VideoStudioPreviewState
 } from '../../shared/video-studio/video-studio-rpc-contract'
-import { canonicalRealpath, isWithinCanonicalRoot } from './video-studio-path-containment'
+import {
+  canonicalRealpath,
+  isWithinCanonicalRoot,
+  resolveContainedPath
+} from './video-studio-path-containment'
 
 function assertSafeSegment(segment: string, errorCode: string): void {
   const trimmed = segment.trim()
@@ -74,14 +78,13 @@ export function resolveVideoStudioProjectDir(profileDir: string, projectId: stri
 /**
  * Resolves a rendered MP4 file inside `<projectDir>/renders/<fileName>` with strict containment.
  */
-export function resolveVideoStudioRenderOutputFile(projectDir: string, fileName: string): string {
-  assertSafeSegment(fileName, 'video_studio_invalid_render_file')
-  const rendersRoot = join(resolve(projectDir), 'renders')
-  return assertContainedPath(
-    rendersRoot,
-    join(rendersRoot, fileName),
-    'video_studio_invalid_render_file'
-  )
+export async function resolveVideoStudioRenderOutputFile(
+  projectDir: string,
+  fileName: string
+): Promise<string> {
+  const errorCode = 'video_studio_invalid_render_file'
+  assertSafeSegment(fileName, errorCode)
+  return resolveContainedPath(projectDir, `renders/${fileName}`, errorCode)
 }
 
 const SKIPPED_SCAN_DIRS = new Set(['node_modules'])

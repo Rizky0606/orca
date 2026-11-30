@@ -15,7 +15,7 @@ import {
   OPENING_COMPOSITION_ID
 } from './video-studio-html-templates'
 
-const ASSET_SUBDIRS = [
+export const HYPERFRAMES_ASSET_SUBDIRS = [
   'objects',
   'characters',
   'environments',
@@ -78,7 +78,7 @@ export function isExactLegacyHyperFramesConfig(raw: string): boolean {
   )
 }
 
-function buildHyperFramesConfig(): string {
+export function buildHyperFramesConfig(): string {
   return `${JSON.stringify(
     {
       $schema: 'https://hyperframes.heygen.com/schema/hyperframes.json',
@@ -97,7 +97,7 @@ function buildHyperFramesConfig(): string {
   )}\n`
 }
 
-function buildMetaJson(project: VideoStudioProject): string {
+export function buildMetaJson(project: VideoStudioProject): string {
   return `${JSON.stringify(
     {
       id: project.id,
@@ -109,7 +109,7 @@ function buildMetaJson(project: VideoStudioProject): string {
   )}\n`
 }
 
-function buildPackageJson(project: VideoStudioProject): string {
+export function buildPackageJson(project: VideoStudioProject): string {
   const slug =
     project.id
       .toLowerCase()
@@ -153,7 +153,7 @@ function buildSchemaVersionJson(): string {
   )}\n`
 }
 
-function buildProjectJson(project: VideoStudioProject): string {
+export function buildProjectJson(project: VideoStudioProject): string {
   const { width, height } = videoStudioDimensionsForAspectRatio(project.aspectRatio)
   return `${JSON.stringify(
     {
@@ -192,7 +192,9 @@ export async function scaffoldHyperFramesComposition(
     mkdir(join(projectDir, 'references'), { recursive: true }),
     mkdir(join(projectDir, 'renders'), { recursive: true }),
     mkdir(join(projectDir, '.orca'), { recursive: true }),
-    ...ASSET_SUBDIRS.map((sub) => mkdir(join(projectDir, 'assets', sub), { recursive: true }))
+    ...HYPERFRAMES_ASSET_SUBDIRS.map((sub) =>
+      mkdir(join(projectDir, 'assets', sub), { recursive: true })
+    )
   ])
 
   await writeFile(join(projectDir, 'project.json'), buildProjectJson(project), 'utf8')

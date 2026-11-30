@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Download, Film, Play, Square } from 'lucide-react'
+import { Box, ChevronDown, ChevronRight, Download, Film, Play, Square } from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,13 +11,16 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
-import { useTranslate } from '@/i18n/use-translate'
+import { useTranslate, type Translate } from '@/i18n/use-translate'
 import {
   VideoStudioRenderQualitySchema,
   type VideoStudioProject,
   type VideoStudioRenderQuality
 } from '../../../../shared/video-studio/video-studio-project'
+import type { VideoStudioRenderJobSnapshot } from '../../../../shared/video-studio/video-studio-rpc-contract'
 import type { VideoStudioProductionController } from './use-video-studio-production'
+import { mapAuto3dError } from './video-studio-production-errors'
+import { VideoStudioRenderReview } from './VideoStudioRenderReview'
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) {
@@ -29,55 +32,101 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+function formatJobStage(
+  t: Translate,
+  job: VideoStudioRenderJobSnapshot,
+  isRunning: boolean
+): string {
+  switch (job.stageLabel) {
+    case undefined:
+      return job.status
+    case 'generate_idea':
+      return isRunning
+        ? t('videoStudio.generating3dIdea', 'Writing the idea and script')
+        : job.status
+    case 'generate_narration':
+      return isRunning ? t('videoStudio.generating3dNarration', 'Generating narration') : job.status
+    case 'generate_composition':
+      return isRunning
+        ? t('videoStudio.generating3dComposition', 'Building the 3D composition')
+        : job.status
+    case 'generate_check':
+      return isRunning
+        ? t('videoStudio.checking3dComposition', 'Checking the composition')
+        : job.status
+    case 'review':
+      return isRunning ? t('videoStudio.reviewInProgress', 'Checking rendered media') : job.status
+    default:
+      return t('videoStudio.jobStatusStage', '{{status}} · {{stage}}', {
+        status: job.status,
+        stage: job.stageLabel
+      })
+  }
+}
+
 export function VideoStudioRenderSection({
   project,
   production,
-  engineReady
+  engineReady,
+  isEmptyProject
 }: {
   project: VideoStudioProject
   production: VideoStudioProductionController
   engineReady: boolean
+  isEmptyProject: boolean
 }) {
   const t = useTranslate()
   const [quality, setQuality] = useState<VideoStudioRenderQuality>('looks')
   const [logsExpanded, setLogsExpanded] = useState(false)
 
   const job = production.job
+  const fromResearch = production.composition?.canGenerate3dFromResearch === true
+  const fromDraft = production.composition?.canGenerate3dFromDraft === true
+  const canGenerate3d = isEmptyProject || fromResearch || fromDraft
   const isRunning =
     job?.status === 'queued' || job?.status === 'checking' || job?.status === 'rendering'
+  const canRender =
+    engineReady &&
+    !isRunning &&
+    production.busyAction === null &&
+    production.checkResult?.productionGate?.allowed === true &&
+    !production.checkResult.stale &&
+    !production.composition?.checkStale
   const sortedRenders = [...project.renders].toReversed()
 
   return (
     <div className="grid min-w-0 gap-4 border-t border-border pt-4">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="grid min-w-36 gap-1.5">
-          <Label htmlFor="vs-render-quality">{t('videoStudio.renderQuality', 'Quality')}</Label>
-          <Select
-            value={quality}
-            disabled={!engineReady || isRunning}
-            onValueChange={(value) => {
-              const parsed = VideoStudioRenderQualitySchema.safeParse(value)
-              if (parsed.success) {
-                setQuality(parsed.data)
-              }
-            }}
-          >
-            <SelectTrigger id="vs-render-quality" className="min-h-11 @lg:min-h-9">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent position="popper">
-              <SelectItem value="draft" className="min-h-11 sm:min-h-8">
-                {t('videoStudio.qualityDraft', 'Draft (fast)')}
-              </SelectItem>
-              <SelectItem value="looks" className="min-h-11 sm:min-h-8">
-                {t('videoStudio.qualityLooks', 'Looks (standard)')}
-              </SelectItem>
-              <SelectItem value="delivery" className="min-h-11 sm:min-h-8">
-                {t('videoStudio.qualityDelivery', 'Delivery (high)')}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+        {!canGenerate3d ? (
+          <div className="grid min-w-36 gap-1.5">
+            <Label htmlFor="vs-render-quality">{t('videoStudio.renderQuality', 'Quality')}</Label>
+            <Select
+              value={quality}
+              disabled={!engineReady || isRunning}
+              onValueChange={(value) => {
+                const parsed = VideoStudioRenderQualitySchema.safeParse(value)
+                if (parsed.success) {
+                  setQuality(parsed.data)
+                }
+              }}
+            >
+              <SelectTrigger id="vs-render-quality" className="min-h-11 @lg:min-h-9">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper">
+                <SelectItem value="draft" className="min-h-11 sm:min-h-8">
+                  {t('videoStudio.qualityDraft', 'Draft (fast)')}
+                </SelectItem>
+                <SelectItem value="looks" className="min-h-11 sm:min-h-8">
+                  {t('videoStudio.qualityLooks', 'Looks (standard)')}
+                </SelectItem>
+                <SelectItem value="delivery" className="min-h-11 sm:min-h-8">
+                  {t('videoStudio.qualityDelivery', 'Delivery (high)')}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
 
         {isRunning ? (
           <Button
@@ -89,10 +138,21 @@ export function VideoStudioRenderSection({
             <Square aria-hidden="true" className="size-4" />
             {t('videoStudio.cancelRender', 'Cancel')}
           </Button>
+        ) : canGenerate3d ? (
+          <Button
+            type="button"
+            aria-describedby="vs-generate-3d-description"
+            disabled={!engineReady || production.busyAction !== null}
+            className="min-h-11 @lg:min-h-9"
+            onClick={() => production.startRender('looks', { generate3d: true })}
+          >
+            <Box aria-hidden="true" className="size-4" />
+            {t('videoStudio.generate3dVideo', 'Generate 3D video')}
+          </Button>
         ) : (
           <Button
             type="button"
-            disabled={!engineReady || production.busyAction !== null}
+            disabled={!canRender}
             className="min-h-11 @lg:min-h-9"
             onClick={() => production.startRender(quality)}
           >
@@ -101,6 +161,32 @@ export function VideoStudioRenderSection({
           </Button>
         )}
       </div>
+
+      {canGenerate3d ? (
+        <p id="vs-generate-3d-description" className="text-xs text-muted-foreground">
+          {fromResearch
+            ? t(
+                'videoStudio.generate3dResearchDescription',
+                'Build a 3D video from this research. Orca keeps the original brief and sources, and saves a copy of the draft script and storyboard. The host sends research context to the text model and narration text to Edge TTS.'
+              )
+            : fromDraft
+              ? t(
+                  'videoStudio.generate3dDraftDescription',
+                  'Apply the selected OpenMotion preset and keep a copy of the draft. The host sends draft context to the text model and narration text to Edge TTS.'
+                )
+              : t(
+                  'videoStudio.generate3dDescription',
+                  'Create an idea, script, narration, and 3D MP4 in an empty project. The host sends your prompt or title to the configured text model and narration text to Edge TTS.'
+                )}
+        </p>
+      ) : !production.checkResult ? (
+        <p className="text-xs text-muted-foreground">
+          {t(
+            'videoStudio.validationRequiredError',
+            'Run a complete check before rendering this composition.'
+          )}
+        </p>
+      ) : null}
 
       {job ? (
         <div
@@ -111,14 +197,7 @@ export function VideoStudioRenderSection({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-medium">
               {isRunning ? <LoadingSpinner className="size-3.5" /> : null}
-              <span>
-                {job.stageLabel
-                  ? t('videoStudio.jobStatusStage', '{{status}} · {{stage}}', {
-                      status: job.status,
-                      stage: job.stageLabel
-                    })
-                  : job.status}
-              </span>
+              <span>{formatJobStage(t, job, isRunning)}</span>
             </div>
             {job.progressPercent !== undefined ? (
               <span className="font-mono text-xs text-muted-foreground">
@@ -134,7 +213,11 @@ export function VideoStudioRenderSection({
               />
             </div>
           ) : null}
-          {job.error ? <p className="text-xs text-destructive wrap-anywhere">{job.error}</p> : null}
+          {job.error ? (
+            <p className="text-xs text-destructive wrap-anywhere">
+              {mapAuto3dError(t, job.error) ?? job.error}
+            </p>
+          ) : null}
           {job.logLines.length > 0 ? (
             <div className="grid gap-1">
               <button
@@ -220,6 +303,15 @@ export function VideoStudioRenderSection({
                       {t('videoStudio.saveMp4', 'Save MP4')}
                     </Button>
                   </div>
+                  <VideoStudioRenderReview
+                    render={render}
+                    prepareRepairWorkspace={production.prepareRepairWorkspace}
+                    onRenderSample={
+                      canRender && [24, 25, 30, 60].includes(project.fps)
+                        ? (range) => production.startRender('draft', range)
+                        : undefined
+                    }
+                  />
                 </li>
               )
             })}

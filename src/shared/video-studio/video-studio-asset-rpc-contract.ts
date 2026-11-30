@@ -6,6 +6,7 @@ import {
   AssetFormatSchema,
   AssetIdSchema,
   AssetLicenseSchema,
+  AssetPathMotionSchema,
   AssetProvenanceSchema,
   AssetTypeSchema,
   MasterAssetRecordSchema
@@ -34,6 +35,7 @@ export const AssetImportStateFileSchema = z
     format: AssetFormatSchema.optional(),
     label: z.string().optional(),
     notes: z.string().optional(),
+    pathMotion: AssetPathMotionSchema.optional(),
     dependencies: z.array(z.string().trim().min(1)).optional()
   })
   .refine(

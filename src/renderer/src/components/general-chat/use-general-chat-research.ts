@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { sendStructuredAgentSessionMessage } from '@/components/native-chat/session/structured/delivery/structured-agent-session-message-sender'
 import type { NativeChatStructuredPrepareTurn } from '@/components/native-chat/native-chat-view-types'
 import { useVideoStudioSelection } from '@/components/video-studio/video-studio-selection'
+import { useTranslate } from '@/i18n/use-translate'
 import {
   cancelGeneralChatDeepResearchForTarget,
   clearGeneralChatSourcesForTarget,
@@ -9,20 +10,18 @@ import {
   handoffGeneralChatToVideoStudioForTarget,
   pauseGeneralChatDeepResearchForTarget,
   resumeGeneralChatDeepResearchForTarget,
-  searchGeneralChatWebForTarget,
-  startGeneralChatDeepResearchForTarget
+  searchGeneralChatWebForTarget
 } from '@/runtime/general-chat/general-chat-client'
 import { useAppStore } from '@/store'
 import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
-import {
-  formatWebSearchContextPrompt,
-  isActiveDeepResearchStatus,
-  type DeepResearchJob,
-  type GeneralChatMode,
-  type GeneralChatSource
+import type {
+  DeepResearchJob,
+  GeneralChatMode,
+  GeneralChatSource
 } from '../../../../shared/general-chat/general-chat-contract'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import { useGeneralChatResearchData } from './use-general-chat-research-data'
+import { useGeneralChatToolTurn } from './use-general-chat-tool-turn'
 
 export type GeneralChatResearchController = {
   mode: GeneralChatMode
@@ -34,13 +33,13 @@ export type GeneralChatResearchController = {
   selectedJob: DeepResearchJob | null
   selectedCitations: GeneralChatSource[]
   searching: boolean
+  preparing: boolean
   busyAction: string | null
   error: string | null
   selectJob: (jobId: string) => void
   searchWeb: (query: string) => Promise<void>
   deleteSource: (sourceId: string) => Promise<void>
   clearSources: () => Promise<void>
-  startResearch: (topic: string) => Promise<void>
   pauseJob: (jobId: string) => Promise<void>
   resumeJob: (jobId: string) => Promise<void>
   cancelJob: (jobId: string) => Promise<void>
@@ -64,13 +63,20 @@ export function useGeneralChatResearch({
   pairingRevision?: number
   enabled?: boolean
 }): GeneralChatResearchController {
-  const [mode, setMode] = useState<GeneralChatMode>('normal')
+  const t = useTranslate()
   const [openPanel, setOpenPanel] = useState<'sources' | 'research' | null>(null)
   const [searching, setSearching] = useState(false)
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const { sources, setSources, jobs, selectedJob, setSelectedJobId, selectedCitations } =
-    useGeneralChatResearchData({ enabled, sessionId, target })
+  const {
+    sources,
+    setSources,
+    jobs,
+    rememberJob,
+    selectedJob,
+    setSelectedJobId,
+    selectedCitations
+  } = useGeneralChatResearchData({ enabled, sessionId, target })
 
   const togglePanel = useCallback((panel: 'sources' | 'research') => {
     setOpenPanel((prev) => (prev === panel ? null : panel))
@@ -125,52 +131,22 @@ export function useGeneralChatResearch({
     setBusyAction(null)
   }, [sessionId, setSources, target])
 
-  const startResearch = useCallback(
-    async (topic: string) => {
-      setBusyAction('start-research')
+  const updateJob = useCallback(
+    async (jobId: string, action: typeof pauseGeneralChatDeepResearchForTarget) => {
+      setBusyAction('update-research')
       setError(null)
-      await startGeneralChatDeepResearchForTarget(target, {
-        sessionId,
-        agent,
-        topic
-      })
-        .then((res) => {
-          setOpenPanel('research')
-          setSelectedJobId(res.job.id)
-        })
-        .catch((err) => {
-          setError(err instanceof Error ? err.message : 'Could not start Deep Research')
-        })
-      setBusyAction(null)
+      await action(target, jobId)
+        .then(({ job }) => rememberJob(job))
+        .catch((err) =>
+          setError(
+            err instanceof Error
+              ? err.message
+              : t('generalChat.research.updateFailed', 'Could not update the Deep Research job.')
+          )
+        )
+        .finally(() => setBusyAction(null))
     },
-    [agent, sessionId, setSelectedJobId, target]
-  )
-
-  const pauseJob = useCallback(
-    async (jobId: string) => {
-      setBusyAction('pause-research')
-      await pauseGeneralChatDeepResearchForTarget(target, jobId).catch(() => undefined)
-      setBusyAction(null)
-    },
-    [target]
-  )
-
-  const resumeJob = useCallback(
-    async (jobId: string) => {
-      setBusyAction('resume-research')
-      await resumeGeneralChatDeepResearchForTarget(target, jobId).catch(() => undefined)
-      setBusyAction(null)
-    },
-    [target]
-  )
-
-  const cancelJob = useCallback(
-    async (jobId: string) => {
-      setBusyAction('cancel-research')
-      await cancelGeneralChatDeepResearchForTarget(target, jobId).catch(() => undefined)
-      setBusyAction(null)
-    },
-    [target]
+    [rememberJob, t, target]
   )
 
   const sendReportToChat = useCallback(
@@ -179,14 +155,25 @@ export function useGeneralChatResearch({
         return
       }
       setBusyAction('send-report')
-      sendStructuredAgentSessionMessage({
+      setError(null)
+      const sent = sendStructuredAgentSessionMessage({
         sessionId,
         target,
         text: `Summarize and build on this verified Deep Research brief:\n\n${job.reportMarkdown}`
       })
+      if (!sent) {
+        setError(
+          t(
+            'generalChat.research.chatBusy',
+            'The chat is handling another message. Try again shortly.'
+          )
+        )
+      } else {
+        await sent.outcome
+      }
       setBusyAction(null)
     },
-    [sessionId, target]
+    [sessionId, t, target]
   )
 
   const handoffToVideoStudio = useCallback(
@@ -216,65 +203,45 @@ export function useGeneralChatResearch({
     [hostId, pairingRevision, sessionId, target]
   )
 
-  const prepareTurn = useMemo<NativeChatStructuredPrepareTurn | undefined>(() => {
-    if (mode === 'normal' || !sessionId) {
-      return undefined
-    }
-    return async ({ text }, isCurrent) => {
-      if (mode === 'deep-research') {
-        await startResearch(text)
-        return { intercepted: true }
-      }
-      setSearching(true)
-      const res = await searchGeneralChatWebForTarget(target, {
-        sessionId,
-        query: text,
-        maxResults: 5,
-        fetchTopPages: 3
-      }).catch((err) => {
-        setSearching(false)
-        throw err
-      })
-      setSearching(false)
-      if (!isCurrent()) {
-        return { text }
-      }
-      setSources(res.allSessionSources)
-      if (res.sources.length > 0) {
-        setOpenPanel('sources')
-      }
-      return { text: formatWebSearchContextPrompt(text, res.sources) }
-    }
-  }, [mode, sessionId, setSources, startResearch, target])
+  const openResearchJob = useCallback(
+    (job: DeepResearchJob) => {
+      rememberJob(job)
+      setSelectedJobId(job.id)
+      setOpenPanel('research')
+    },
+    [rememberJob, setSelectedJobId]
+  )
+  const clearError = useCallback(() => setError(null), [])
+  const { mode, setMode, preparingMode, prepareTurn } = useGeneralChatToolTurn({
+    agent,
+    sessionId,
+    target,
+    pairingRevision,
+    onStart: clearError,
+    onJob: openResearchJob,
+    onSources: setSources
+  })
 
   return {
     mode,
-    setMode: (nextMode) => {
-      setMode(nextMode)
-      if (nextMode === 'web-search') {
-        setOpenPanel('sources')
-      } else if (nextMode === 'deep-research') {
-        setOpenPanel('research')
-      }
-    },
+    setMode,
     openPanel,
     togglePanel,
     sources,
     jobs,
-    selectedJob:
-      selectedJob ?? jobs.find((entry) => isActiveDeepResearchStatus(entry.status)) ?? null,
+    selectedJob,
     selectedCitations,
-    searching,
-    busyAction,
+    searching: searching || preparingMode === 'web-search',
+    preparing: preparingMode !== null,
+    busyAction: preparingMode === 'deep-research' ? 'start-research' : busyAction,
     error,
     selectJob: setSelectedJobId,
     searchWeb,
     deleteSource,
     clearSources,
-    startResearch,
-    pauseJob,
-    resumeJob,
-    cancelJob,
+    pauseJob: (jobId) => updateJob(jobId, pauseGeneralChatDeepResearchForTarget),
+    resumeJob: (jobId) => updateJob(jobId, resumeGeneralChatDeepResearchForTarget),
+    cancelJob: (jobId) => updateJob(jobId, cancelGeneralChatDeepResearchForTarget),
     sendReportToChat,
     handoffToVideoStudio,
     prepareTurn

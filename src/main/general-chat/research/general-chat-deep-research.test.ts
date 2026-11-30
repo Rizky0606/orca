@@ -126,6 +126,13 @@ it('recovers interrupted active jobs as paused and resumes only pending steps to
   expect(recovered?.status).toBe('paused')
   expect(recovered?.steps[1]?.status).toBe('pending')
 
+  const report = [
+    '## Summary',
+    'Distributed storage engines use different consistency models. The findings below are based on the retrieved evidence [1].',
+    '',
+    '## Sources',
+    '[1] https://example.com/1'
+  ].join('\n')
   const done = await new Promise<Awaited<ReturnType<typeof manager.getJobWithCitations>>>(
     (resolve, reject) => {
       const stop = manager.subscribe(() => {
@@ -139,13 +146,17 @@ it('recovers interrupted active jobs as paused and resumes only pending steps to
           })
           .catch(reject)
       })
-      void manager.resume('job-interrupted').catch(reject)
+      void manager
+        .resume('job-interrupted', (sessionId) =>
+          sessionId === 'sess-alpha' ? async () => report : undefined
+        )
+        .catch(reject)
     }
   )
 
   expect(done.job.status).toBe('completed')
   expect(executedQueries).toEqual(['distributed storage consistency model'])
-  expect(done.job.reportMarkdown).toContain('Distributed storage engines')
+  expect(done.job.reportMarkdown).toBe(report)
   expect(done.citations.length).toBeGreaterThan(0)
 
   const reportOnDisk = await readFile(

@@ -1,12 +1,18 @@
 import { readFile } from 'node:fs/promises'
+import { VideoStudioProjectSchema } from '../../../shared/video-studio/video-studio-project'
 import {
   StyleProfileSchema,
   type StyleProfile,
   type StyleProfileTokensPatch
 } from '../../../shared/video-studio/video-studio-style-contract'
 import { resolveContainedPath } from '../video-studio-path-containment'
-import type { VideoStudioTransactionCoordinator } from '../video-studio-transactions'
+import { buildIndexHtml, buildOpeningCompositionHtml } from '../video-studio-html-templates'
+import type {
+  TransactionFileOperation,
+  VideoStudioTransactionCoordinator
+} from '../video-studio-transactions'
 import { readFileWithSha256, VIDEO_STUDIO_FILE_CONFLICT_ERROR } from '../video-studio-tx-journal'
+import { BUILTIN_STYLE_PRESETS } from './builtin-style-presets'
 import { syncDesignMarkdown, syncFrameMarkdown, syncMotionMarkdown } from './style-markdown-sync'
 import { assertSafeStyleProfileTokens } from './style-token-validation'
 
@@ -110,6 +116,62 @@ export async function assertExpectedRevisions(
   return expectedMap
 }
 
+async function updateScaffoldStyle(
+  projectDir: string,
+  profile: StyleProfile
+): Promise<TransactionFileOperation[]> {
+  const metadata = await readProjectFileText(projectDir, 'project.json')
+  if (!metadata) {
+    return []
+  }
+  const readJson = (raw: string) => {
+    try {
+      return JSON.parse(raw)
+    } catch {
+      return null
+    }
+  }
+  const project = VideoStudioProjectSchema.pick({
+    title: true,
+    prompt: true,
+    aspectRatio: true,
+    durationSeconds: true,
+    fps: true
+  }).safeParse(readJson(metadata))
+  if (!project.success) {
+    return []
+  }
+  const previous = StyleProfileSchema.safeParse(
+    readJson((await readProjectFileText(projectDir, 'styles/style-profile.json')) ?? '')
+  )
+  const styles = [...BUILTIN_STYLE_PRESETS]
+  if (previous.success) {
+    try {
+      assertSafeStyleProfileTokens(previous.data)
+      styles.push(previous.data)
+    } catch {
+      // Invalid legacy styles cannot have produced a managed scaffold.
+    }
+  }
+  const scaffoldFiles = [
+    { relativePath: 'index.html', build: buildIndexHtml },
+    { relativePath: 'compositions/01-opening.html', build: buildOpeningCompositionHtml }
+  ]
+  const operations: TransactionFileOperation[] = []
+  for (const { relativePath, build } of scaffoldFiles) {
+    const file = await readFileWithSha256(await resolveContainedPath(projectDir, relativePath))
+    const html = file.bytes?.toString('utf8').replaceAll('\r\n', '\n')
+    if (html && styles.some((style) => build(project.data, style) === html)) {
+      operations.push({
+        relativePath,
+        content: build(project.data, profile),
+        expectedSha256: file.sha256
+      })
+    }
+  }
+  return operations
+}
+
 export async function commitProjectStyleSync(params: {
   tx: VideoStudioTransactionCoordinator
   projectDir: string
@@ -123,6 +185,7 @@ export async function commitProjectStyleSync(params: {
   }
 }): Promise<{ profile: StyleProfile; revision: string }> {
   const md = params.mdOverride ?? (await readProjectStyleMarkdown(params.projectDir))
+  const scaffoldUpdates = await updateScaffoldStyle(params.projectDir, params.profile)
   const txResult = await params.tx.runProjectTransaction({
     projectDir: params.projectDir,
     projectId: params.projectId,
@@ -146,7 +209,8 @@ export async function commitProjectStyleSync(params: {
         relativePath: 'MOTION.md',
         content: syncMotionMarkdown(md.motionMarkdown, params.profile),
         expectedSha256: params.expectedMap.get('MOTION.md')
-      }
+      },
+      ...scaffoldUpdates
     ]
   })
   return { profile: params.profile, revision: txResult.revisions['styles/style-profile.json']! }

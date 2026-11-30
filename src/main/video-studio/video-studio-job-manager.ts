@@ -20,12 +20,12 @@ import {
 } from './engines/video-render-engine-registry'
 import { openVideoStudioCatalog, type VideoStudioCatalog } from './video-studio-catalog'
 import { resolveVideoStudioProjectDir } from './video-studio-composition-paths'
+import { buildStoryboardComposition } from './video-studio-storyboard-composition'
 import {
   ensureProjectScaffoldReady,
   refreshStaleCheckOnExternalEdit,
   runVerifiedProjectCheck,
-  startVerifiedProjectPreview,
-  startVerifiedProjectRender
+  startVerifiedProjectPreview
 } from './video-studio-execution-tasks'
 import {
   createVideoStudioHostServices,
@@ -42,6 +42,7 @@ import {
   refreshVideoStudioCompositionState,
   scaffoldProjectWithBaselineTrust
 } from './video-studio-project-execution'
+import { startVerifiedProjectRender } from './video-studio-start-render'
 
 export type VideoStudioJobManagerOptions = {
   catalog?: VideoStudioCatalog
@@ -60,7 +61,6 @@ export class VideoStudioJobManager {
   private readonly lastChecks = new Map<string, VideoEngineCheckResult>()
   private readonly listeners = new Set<() => void>()
   private readonly engineDeps: VideoEngineProcessDeps
-  private readonly probeAll: (deps: VideoEngineProcessDeps) => Promise<VideoStudioEngineStatus[]>
   private readonly getAdapter: typeof getVideoRenderEngineAdapter
   private readonly unwatchFilesListener: () => void
   private catalogPromise: Promise<VideoStudioCatalog> | null = null
@@ -72,7 +72,6 @@ export class VideoStudioJobManager {
     private readonly options: VideoStudioJobManagerOptions = {}
   ) {
     this.engineDeps = options.engineDeps ?? createHostVideoEngineDeps()
-    this.probeAll = options.probeEngines ?? probeAllVideoRenderEngines
     this.getAdapter = options.getAdapter ?? getVideoRenderEngineAdapter
     this.services = createVideoStudioHostServices(profileDir, options)
     this.unwatchFilesListener = this.services.watcher.subscribe((event) => {
@@ -112,11 +111,9 @@ export class VideoStudioJobManager {
   }
 
   private getCatalog(): Promise<VideoStudioCatalog> {
-    if (this.options.catalog) {
-      return Promise.resolve(this.options.catalog)
-    }
-    this.catalogPromise ??= openVideoStudioCatalog(this.profileDir)
-    return this.catalogPromise
+    return (this.catalogPromise ??= this.options.catalog
+      ? Promise.resolve(this.options.catalog)
+      : openVideoStudioCatalog(this.profileDir))
   }
 
   private notify(): void {
@@ -169,17 +166,19 @@ export class VideoStudioJobManager {
   }
 
   async probeEngines(): Promise<VideoStudioEngineStatus[]> {
-    const engines = await this.probeAll(this.engineDeps)
+    const engines = await (this.options.probeEngines ?? probeAllVideoRenderEngines)(this.engineDeps)
     this.lastEngines = engines
     this.notify()
     return engines
   }
 
-  getCompositionState(projectId: string): Promise<VideoStudioCompositionState> {
+  async getCompositionState(projectId: string): Promise<VideoStudioCompositionState> {
     return refreshVideoStudioCompositionState({
       projectId,
+      project: await (await this.getCatalog()).get(projectId),
       projectDir: resolveVideoStudioProjectDir(this.profileDir, projectId),
       previewState: this.getPreviewState(projectId),
+      trustStore: this.services.trustStore,
       lastChecks: this.lastChecks,
       jobs: this.jobs
     })
@@ -204,6 +203,14 @@ export class VideoStudioJobManager {
     })
   }
 
+  async buildStoryboard(project: VideoStudioProject): Promise<VideoStudioCompositionState> {
+    const projectDir = await this.ensureScaffoldReady(project, true)
+    await this.locks.withProjectLock(project.id, () =>
+      buildStoryboardComposition(projectDir, project, this.tx, this.engineDeps)
+    )
+    return this.getCompositionState(project.id)
+  }
+
   async runCheck(
     project: VideoStudioProject,
     options?: { browser?: boolean }
@@ -226,9 +233,9 @@ export class VideoStudioJobManager {
   async startRender(
     project: VideoStudioProject,
     quality: VideoStudioRenderQuality,
-    options?: { startSeconds?: number; endSeconds?: number }
+    options?: { startSeconds?: number; endSeconds?: number; generate3d?: boolean }
   ): Promise<VideoStudioRenderJobSnapshot> {
-    const projectDir = await this.ensureScaffoldReady(project, true)
+    const projectDir = await this.ensureScaffoldReady(project, true, !options?.generate3d)
     return startVerifiedProjectRender({
       project,
       projectDir,
@@ -236,7 +243,9 @@ export class VideoStudioJobManager {
       options,
       adapter: this.getAdapter(project.engine),
       engineDeps: this.engineDeps,
-      trustStore: this.services.trustStore,
+      services: this.services,
+      lastChecks: this.lastChecks,
+      watchProject: () => this.watchProject(project.id),
       getCatalog: () => this.getCatalog(),
       beforeExecutionSpawn: this.options.beforeExecutionSpawn,
       jobs: this.jobs,
@@ -299,13 +308,15 @@ export class VideoStudioJobManager {
 
   private ensureScaffoldReady(
     project: VideoStudioProject,
-    requireIdleJob: boolean
+    requireIdleJob: boolean,
+    scaffold = true
   ): Promise<string> {
     return ensureProjectScaffoldReady({
       disposed: this.disposed,
       profileDir: this.profileDir,
       project,
       requireIdleJob,
+      scaffold,
       jobs: this.jobs,
       scaffoldComposition: (item) => this.scaffoldComposition(item)
     })

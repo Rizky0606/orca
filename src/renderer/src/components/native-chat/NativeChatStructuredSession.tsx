@@ -380,16 +380,17 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
               ) : null}
               {composerShown && (
                 <NativeChatInstallSlot
-                  install={install}
-                  agentLabel={agentLabel}
+                  {...{ install, agentLabel }}
                   inCard={viewState.kind === 'ready' && bot.setupFailed}
                 />
               )}
               {subagents.statusBar}
+              {props.composerAccessory}
               {composerShown ? (
                 <NativeChatComposer
                   ref={composerRef}
                   dock={subagents.dock}
+                  tools={props.composerTools}
                   terminalTabId={props.tabId}
                   paneKey={paneKey}
                   draftScopeKey={structuredAgentSessionDraftScopeKey(props.sessionId)}

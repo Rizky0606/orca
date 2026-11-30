@@ -196,7 +196,7 @@ const completedResearchJob: DeepResearchJob = {
 }
 
 const baseResearchController: GeneralChatResearchController = {
-  mode: 'normal',
+  mode: 'auto',
   setMode: () => {},
   openPanel: null,
   togglePanel: () => {},
@@ -205,13 +205,13 @@ const baseResearchController: GeneralChatResearchController = {
   selectedJob: null,
   selectedCitations: [],
   searching: false,
+  preparing: false,
   busyAction: null,
   error: null,
   selectJob: () => {},
   searchWeb: async () => {},
   deleteSource: async () => {},
   clearSources: async () => {},
-  startResearch: async () => {},
   pauseJob: async () => {},
   resumeJob: async () => {},
   cancelJob: async () => {},
@@ -290,6 +290,17 @@ export const narrow = defineFixture({
   render: () => <ActiveFixture researchOverride={baseResearchController} />
 })
 
+export const toolsOpen = defineFixture({
+  width: 390,
+  setup: setupTranscript,
+  render: () => <ActiveFixture researchOverride={baseResearchController} />,
+  interact: (frame) => {
+    frame
+      .querySelector('button[aria-label="Tools (Auto)"]')
+      ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+  }
+})
+
 export const webSearchSources = defineFixture({
   width: 960,
   setup: setupTranscript,
@@ -311,7 +322,6 @@ export const deepResearchRunning = defineFixture({
     <ActiveFixture
       researchOverride={{
         ...baseResearchController,
-        mode: 'deep-research',
         openPanel: 'research',
         jobs: [runningResearchJob],
         selectedJob: runningResearchJob,
@@ -328,7 +338,6 @@ export const deepResearchCompleted = defineFixture({
     <ActiveFixture
       researchOverride={{
         ...baseResearchController,
-        mode: 'deep-research',
         openPanel: 'research',
         jobs: [completedResearchJob],
         selectedJob: completedResearchJob,

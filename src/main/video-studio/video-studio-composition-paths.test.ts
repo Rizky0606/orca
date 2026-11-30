@@ -60,14 +60,31 @@ describe('video studio composition paths containment', () => {
     }
   })
 
-  it('rejects render file names with traversal or nested paths', () => {
+  it('rejects render file names with traversal or nested paths', async () => {
     const projectDir = resolveVideoStudioProjectDir(userDataPath, mockProject.id)
     for (const bad of ['../secret.mp4', 'sub/out.mp4', '..', '']) {
-      expect(() => resolveVideoStudioRenderOutputFile(projectDir, bad)).toThrow(
+      await expect(resolveVideoStudioRenderOutputFile(projectDir, bad)).rejects.toThrow(
         'video_studio_invalid_render_file'
       )
     }
-    expect(resolveVideoStudioRenderOutputFile(projectDir, 'render-1.mp4')).toContain('render-1.mp4')
+    await expect(resolveVideoStudioRenderOutputFile(projectDir, 'render-1.mp4')).resolves.toContain(
+      'render-1.mp4'
+    )
+  })
+
+  it('rejects a renders directory redirected outside the project', async () => {
+    const projectDir = resolveVideoStudioProjectDir(userDataPath, mockProject.id)
+    const outside = join(userDataPath, 'outside')
+    await mkdir(projectDir, { recursive: true })
+    await mkdir(outside)
+    await symlink(
+      outside,
+      join(projectDir, 'renders'),
+      process.platform === 'win32' ? 'junction' : 'dir'
+    )
+    await expect(resolveVideoStudioRenderOutputFile(projectDir, 'render-1.mp4')).rejects.toThrow(
+      'video_studio_invalid_render_file'
+    )
   })
 
   it('resolves host security, styles, and assets directories under profileDir/video-studio', () => {

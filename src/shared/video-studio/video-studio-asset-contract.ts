@@ -33,6 +33,26 @@ export const AssetFormatSchema = z.enum([
 ])
 export type AssetFormat = z.infer<typeof AssetFormatSchema>
 
+export const AssetPathMotionPresetSchema = z.enum(['diagram.flow_path', 'chart.line_draw'])
+export type AssetPathMotionPreset = z.infer<typeof AssetPathMotionPresetSchema>
+
+export const AssetPathMotionSchema = z.strictObject({
+  viewBox: z.tuple([z.number(), z.number(), z.number().positive(), z.number().positive()]),
+  paths: z.partialRecord(
+    AssetPathMotionPresetSchema,
+    z
+      .array(
+        z
+          .string()
+          .trim()
+          .max(4096)
+          .regex(/^[Mm][0-9.,+\-\sMmZzLlHhVvCcSsQqTtAaEe]+$/)
+      )
+      .min(1)
+      .max(16)
+  )
+})
+
 export const AssetStateEntrySchema = z.object({
   file: z.string().trim().min(1),
   format: AssetFormatSchema.optional(),
@@ -42,6 +62,7 @@ export const AssetStateEntrySchema = z.object({
     .optional(),
   label: z.string().optional(),
   notes: z.string().optional(),
+  pathMotion: AssetPathMotionSchema.optional(),
   dependencies: z.array(z.string().trim().min(1)).optional()
 })
 export type AssetStateEntry = z.infer<typeof AssetStateEntrySchema>

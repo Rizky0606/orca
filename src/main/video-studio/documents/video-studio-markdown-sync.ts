@@ -1,4 +1,6 @@
 import { parse as parseYaml } from 'yaml'
+import { VoiceProfileSchema } from '../../../shared/video-studio/video-studio-voice-profile'
+import { StoryboardAudioMixSchema } from '../../../shared/video-studio/video-studio-audio-mix'
 import {
   SceneSpecSchema,
   StoryboardDocumentSchema,
@@ -100,6 +102,14 @@ function parseFrontmatterBlock(rawFm: Record<string, unknown>): StoryboardFrontm
       : typeof rawFm.styleProfile === 'string'
         ? rawFm.styleProfile
         : undefined
+  const voiceProfile = VoiceProfileSchema.safeParse(rawFm.voice_profile)
+  if (voiceProfile.success) {
+    delete extra.voice_profile
+  }
+  const audioMix = StoryboardAudioMixSchema.safeParse(rawFm.audio_mix)
+  if (audioMix.success) {
+    delete extra.audio_mix
+  }
   return {
     ...(typeof rawFm.format === 'string' && rawFm.format.trim()
       ? { format: rawFm.format.trim() }
@@ -111,6 +121,8 @@ function parseFrontmatterBlock(rawFm: Record<string, unknown>): StoryboardFrontm
     ...(typeof rawFm.arc === 'string' ? { arc: rawFm.arc } : {}),
     ...(typeof rawFm.audience === 'string' ? { audience: rawFm.audience } : {}),
     ...(styleProfile?.trim() ? { styleProfile: styleProfile.trim() } : {}),
+    ...(voiceProfile.success ? { voiceProfile: voiceProfile.data } : {}),
+    ...(audioMix.success ? { audioMix: audioMix.data } : {}),
     ...(Object.keys(extra).length > 0 ? { extra } : {})
   }
 }
@@ -157,6 +169,7 @@ function parseFrameBlock(
     'camera',
     'narrative_role',
     'voiceover',
+    'voiceover_file',
     'locked_sections'
   ])
   for (const [key, rawVal] of bullets.entries()) {
@@ -185,6 +198,7 @@ function parseFrameBlock(
   }
   const hasVoiceover = bullets.has('voiceover')
   const voiceover = hasVoiceover ? parseScalarText(bullets.get('voiceover') ?? '') : undefined
+  const voiceoverFile = parseScalarText(bullets.get('voiceover_file') ?? '')
 
   return SceneSpecSchema.parse({
     sceneId,
@@ -208,6 +222,7 @@ function parseFrameBlock(
       ? { narrativeRole: parseScalarText(bullets.get('narrative_role') ?? '') }
       : {}),
     ...(voiceover !== undefined ? { voiceover } : {}),
+    ...(voiceoverFile ? { voiceoverFile } : {}),
     ...(notes ? { notes } : {}),
     lockedSections,
     extra
@@ -220,6 +235,7 @@ export function parseStoryboardMarkdown(raw: string): StoryboardDocument {
   const lines = body.split('\n')
   const frames: SceneSpec[] = []
   const lockedSections: StoryboardLockedSection[] = []
+  const introduction: string[] = []
 
   type SectionBuffer =
     | { kind: 'frame'; frameNumber: number; title: string; lines: string[] }
@@ -258,12 +274,17 @@ export function parseStoryboardMarkdown(raw: string): StoryboardDocument {
     }
     if (current) {
       current.lines.push(line)
+    } else {
+      introduction.push(line)
     }
   }
   flush()
 
   return StoryboardDocumentSchema.parse({
     frontmatter: parseFrontmatterBlock(rawFm),
+    ...(introduction.some((line) => line.trim())
+      ? { introduction: introduction.join('\n').replace(/^\n+/, '').trimEnd() }
+      : {}),
     frames,
     lockedSections
   })

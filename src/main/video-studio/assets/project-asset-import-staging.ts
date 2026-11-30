@@ -86,6 +86,7 @@ export async function stageImportedStateEntries(params: {
       sha256,
       ...(input.label !== undefined ? { label: input.label } : {}),
       ...(input.notes !== undefined ? { notes: input.notes } : {}),
+      ...(input.pathMotion !== undefined ? { pathMotion: input.pathMotion } : {}),
       ...(input.dependencies !== undefined
         ? { dependencies: input.dependencies.map(toCanonicalProjectAssetPath) }
         : {})

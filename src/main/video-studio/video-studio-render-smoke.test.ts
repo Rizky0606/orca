@@ -1,8 +1,8 @@
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import * as z from 'zod'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, type TestContext } from 'vitest'
 import { createHyperFramesEngineAdapter } from './engines/hyperframes-engine-adapter'
 import { createHostVideoEngineDeps } from './engines/host-video-engine-deps'
 import { computeRegionDiffFraction, readDecodedPng, sampleAverageRgb } from './png-pixel-inspector'
@@ -15,6 +15,31 @@ import {
 } from './video-studio-snapshot-harness'
 
 const tempDirs: string[] = []
+let prerequisites: ReturnType<typeof checkRenderPrerequisites> | undefined
+
+async function requireRenderPrerequisites(context: TestContext) {
+  prerequisites ??= checkRenderPrerequisites()
+  const { missing } = await prerequisites
+  if (missing.length > 0) {
+    const message = `[PREREQUISITE_MISSING] Video Studio render: ${missing.join(', ')}`
+    if (process.env.ORCA_REQUIRE_RENDER_SMOKE === '1') {
+      throw new Error(message)
+    }
+    process.stderr.write(`${message}\n`)
+    context.skip()
+  }
+}
+
+async function copyRenderFixture(fixture: string): Promise<string> {
+  const workDir = await mkdtemp(join(tmpdir(), 'orca-render-fixture-'))
+  tempDirs.push(workDir)
+  const projectDir = join(workDir, 'project')
+  await cp(join(CONSISTENCY_FIXTURES_ROOT, fixture), projectDir, {
+    recursive: true,
+    filter: (source) => basename(source) !== '.hyperframes'
+  })
+  return projectDir
+}
 
 afterEach(async () => {
   await Promise.all(
@@ -27,36 +52,26 @@ afterEach(async () => {
 })
 
 describe('Video Studio Render Smoke, Seek & Causal Consistency Gate', () => {
-  // Sequential CLI lint across 6 fixtures takes up to ~30s on Windows hosts.
-  it('validates smoke & full compositions with pinned HyperFrames 0.9.94 CLI', async () => {
-    const prereqs = await checkRenderPrerequisites()
-    expect(prereqs.hasHyperFrames0994).toBe(true)
+  // Six CLI starts can exceed a minute while the Windows quality gate runs in parallel.
+  it('validates smoke & full compositions with pinned HyperFrames 0.9.94 CLI', async (context) => {
+    await requireRenderPrerequisites(context)
 
     for (const fixtureName of [
       'fixture-a-ac-explainer',
       'fixture-b-inflation-explainer',
       'fixture-c-product-showcase'
     ]) {
-      const dir = join(CONSISTENCY_FIXTURES_ROOT, fixtureName)
+      const dir = await copyRenderFixture(fixtureName)
       const smokeLint = await runHyperFramesCli(['lint', '--json', '.'], join(dir, 'smoke'))
       expect(smokeLint.code).toBe(0)
       const fullLint = await runHyperFramesCli(['lint', '--json', '.'], dir)
       expect(fullLint.code).toBe(0)
     }
-  }, 60_000)
+  }, 150_000)
 
   // End-to-end Chrome check, 4 headless snapshot batches, and optional MP4 encode require >60s.
-  it('proves 1080x1920 Chrome check, non-congruent #fan pixels, seek determinism, golden match, Style & Asset causal changes, and mandatory render gate', async () => {
-    const prereqs = await checkRenderPrerequisites()
-    const requireRenderSmoke = process.env.ORCA_REQUIRE_RENDER_SMOKE === '1'
-    if (requireRenderSmoke && prereqs.missing.length > 0) {
-      throw new Error(
-        `[PREREQUISITE_MISSING] ORCA_REQUIRE_RENDER_SMOKE=1 requires all tools: missing ${prereqs.missing.join(', ')}`
-      )
-    }
-
-    expect(prereqs.hasHyperFrames0994).toBe(true)
-    expect(prereqs.hasChrome).toBe(true)
+  it('proves 1080x1920 Chrome check, non-congruent #fan pixels, seek determinism, golden match, and Style & Asset causal changes', async (context) => {
+    await requireRenderPrerequisites(context)
 
     const workDir = await mkdtemp(join(tmpdir(), 'orca-render-smoke-'))
     tempDirs.push(workDir)
@@ -178,45 +193,78 @@ describe('Video Studio Render Smoke, Seek & Causal Consistency Gate', () => {
       height: 520
     })
     expect(closedBoxDiff).toBeGreaterThan(0.08)
-
-    // 5. MP4 Render & ffprobe gate vs honest [PREREQUISITE_MISSING] reporting
-    if (!prereqs.hasFfmpeg || !prereqs.hasFfprobe) {
-      process.stderr.write(
-        `[PREREQUISITE_MISSING] Skipping MP4 encode/ffprobe verification: missing ${prereqs.missing.join(', ')}. Real Chrome check & PNG snapshot pixel checks passed.\n`
-      )
-      return
-    }
-
-    const smokeOut = join(workDir, 'smoke.mp4')
-    const renderRes = await runHyperFramesCli(
-      ['render', '--quality=draft', '--output', smokeOut],
-      join(workA, 'smoke'),
-      180_000
-    )
-    expect(renderRes.code).toBe(0)
-    const ffprobePath = await deps.resolveCommand('ffprobe')
-    expect(ffprobePath).toBeTruthy()
-    const probe = await deps.runProcess({
-      program: ffprobePath!,
-      args: ['-v', 'error', '-print_format', 'json', '-show_streams', smokeOut]
-    })
-    expect(probe.code).toBe(0)
-    const ProbeStreamsSchema = z.object({
-      streams: z
-        .array(
-          z
-            .object({
-              codec_type: z.string().optional(),
-              width: z.number().optional(),
-              height: z.number().optional(),
-              r_frame_rate: z.string().optional()
-            })
-            .passthrough()
-        )
-        .optional()
-    })
-    const streams = ProbeStreamsSchema.parse(JSON.parse(probe.stdout))
-    const videoStream = streams.streams?.find((s) => s.codec_type === 'video')
-    expect(videoStream).toMatchObject({ width: 1080, height: 1920, r_frame_rate: '30/1' })
   }, 180_000)
+
+  it.for([
+    ['fixture-a-ac-explainer', 'a', 9, [0.5, 4.2, 7.9]],
+    ['fixture-b-inflation-explainer', 'b', 8, [1, 5]],
+    ['fixture-c-product-showcase', 'c', 8, [1, 5]]
+  ] as const)(
+    'renders and verifies %s',
+    { timeout: 480_000 },
+    async ([fixture, goldenId, duration, times], context) => {
+      await requireRenderPrerequisites(context)
+
+      const projectDir = await copyRenderFixture(fixture)
+      const workDir = join(projectDir, '..')
+      const frames = await captureHyperFramesSnapshots({
+        projectDir,
+        outputDir: join(workDir, 'frames'),
+        atTimes: times
+      })
+      expect(frames).toHaveLength(times.length)
+      for (const [index, time] of times.entries()) {
+        const actual = await readDecodedPng(frames[index]!)
+        const golden = await readDecodedPng(
+          resolveGoldenFramePath(`fixture-${goldenId}-at-${time}s.png`)
+        )
+        expect(
+          computeRegionDiffFraction(actual, golden, { x: 0, y: 0, width: 1080, height: 1920 })
+        ).toBeLessThan(0.025)
+      }
+
+      const deps = createHostVideoEngineDeps()
+      const ffprobePath = await deps.resolveCommand('ffprobe')
+      expect(ffprobePath).toBeTruthy()
+      const ProbeStreamsSchema = z.object({
+        format: z.object({ duration: z.string() }),
+        streams: z
+          .array(
+            z
+              .object({
+                codec_type: z.string().optional(),
+                width: z.number().optional(),
+                height: z.number().optional(),
+                r_frame_rate: z.string().optional()
+              })
+              .passthrough()
+          )
+          .optional()
+      })
+      for (const [variant, seconds] of [
+        ['smoke', 2],
+        ['full', duration]
+      ] as const) {
+        const output = join(workDir, `${variant}.mp4`)
+        const result = await runHyperFramesCli(
+          ['render', '--quality=draft', '--fps=30', '--workers=1', '--output', output],
+          variant === 'smoke' ? join(projectDir, 'smoke') : projectDir,
+          240_000
+        )
+        expect(result.code, result.stderr || result.stdout).toBe(0)
+        const probe = await deps.runProcess({
+          program: ffprobePath!,
+          args: ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', output]
+        })
+        expect(probe.code).toBe(0)
+        const media = ProbeStreamsSchema.parse(JSON.parse(probe.stdout))
+        expect(media.streams?.find((stream) => stream.codec_type === 'video')).toMatchObject({
+          width: 1080,
+          height: 1920,
+          r_frame_rate: '30/1'
+        })
+        expect(Number(media.format.duration)).toBeCloseTo(seconds, 1)
+      }
+    }
+  )
 })

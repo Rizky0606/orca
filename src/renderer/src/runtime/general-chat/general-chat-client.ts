@@ -9,12 +9,14 @@ import {
   GENERAL_CHAT_LIST_SEARCH_PROVIDERS_METHOD,
   GENERAL_CHAT_LIST_SOURCES_METHOD,
   GENERAL_CHAT_PAUSE_DEEP_RESEARCH_METHOD,
+  GENERAL_CHAT_RESOLVE_TURN_MODE_METHOD,
   GENERAL_CHAT_RESUME_DEEP_RESEARCH_METHOD,
   GENERAL_CHAT_SEARCH_WEB_METHOD,
   GENERAL_CHAT_SET_SEARCH_PROVIDER_KEY_METHOD,
   GENERAL_CHAT_START_DEEP_RESEARCH_METHOD,
   GENERAL_CHAT_SUBSCRIBE_DEEP_RESEARCH_METHOD,
   DeepResearchJobsEventSchema,
+  GeneralChatResolveTurnModeResult,
   type ConfigurableSearchProvider,
   type DeepResearchJob,
   type DeepResearchJobsEvent,
@@ -22,6 +24,7 @@ import {
   type GeneralChatHome,
   type GeneralChatSearchWebResult,
   type GeneralChatSource,
+  type GeneralChatTurnMode,
   type SearchProviderStatus,
   type WebSearchProviderId
 } from '../../../../shared/general-chat/general-chat-contract'
@@ -37,6 +40,20 @@ export async function ensureGeneralChatHomeForTarget(
   return { ...home, executionHostId: getRuntimeTargetHostId(target) }
 }
 
+export async function resolveGeneralChatTurnModeForTarget(
+  target: RuntimeClientTarget,
+  params: { sessionId: string; text: string },
+  expectedEnvironmentPairingRevision?: number
+): Promise<GeneralChatTurnMode> {
+  const result = await callRuntimeRpc<unknown>(
+    target,
+    GENERAL_CHAT_RESOLVE_TURN_MODE_METHOD,
+    params,
+    { expectedEnvironmentPairingRevision }
+  )
+  return GeneralChatResolveTurnModeResult.safeParse(result).data?.mode ?? 'normal'
+}
+
 export function searchGeneralChatWebForTarget(
   target: RuntimeClientTarget,
   params: {
@@ -45,9 +62,17 @@ export function searchGeneralChatWebForTarget(
     provider?: WebSearchProviderId
     maxResults?: number
     fetchTopPages?: number
-  }
+  },
+  expectedEnvironmentPairingRevision?: number
 ) {
-  return callRuntimeRpc<GeneralChatSearchWebResult>(target, GENERAL_CHAT_SEARCH_WEB_METHOD, params)
+  return callRuntimeRpc<GeneralChatSearchWebResult>(
+    target,
+    GENERAL_CHAT_SEARCH_WEB_METHOD,
+    params,
+    {
+      expectedEnvironmentPairingRevision
+    }
+  )
 }
 
 export function listGeneralChatSourcesForTarget(target: RuntimeClientTarget, sessionId: string) {
@@ -106,12 +131,14 @@ export function startGeneralChatDeepResearchForTarget(
     topic: string
     provider?: WebSearchProviderId
     maxSteps?: number
-  }
+  },
+  expectedEnvironmentPairingRevision?: number
 ) {
   return callRuntimeRpc<{ job: DeepResearchJob }>(
     target,
     GENERAL_CHAT_START_DEEP_RESEARCH_METHOD,
-    params
+    params,
+    { expectedEnvironmentPairingRevision }
   )
 }
 

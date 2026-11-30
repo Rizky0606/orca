@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
+import { VIDEO_STUDIO_PRODUCTION_PLAN_FILE } from '../../../shared/video-studio/video-studio-production-plan'
 import {
   canonicalRealpath,
   isWithinCanonicalRoot,
@@ -11,10 +13,13 @@ import { HYPERFRAMES_PINNED_VERSION } from './hyperframes-cli-parsers'
 
 const FINGERPRINT_SKIP_DIRS = new Set(['.git', 'node_modules', '.orca', '.hyperframes', 'renders'])
 const EXECUTABLE_EXTENSIONS = new Set(['.html', '.htm', '.js', '.mjs', '.cjs', '.css', '.svg'])
+const AUDIO_EXTENSIONS = new Set(['.wav', '.mp3'])
+const VIDEO_EXTENSIONS = new Set(['.mp4'])
 const CONFIG_RELATIVE_PATHS = [
   'hyperframes.json',
   'package.json',
   'meta.json',
+  VIDEO_STUDIO_PRODUCTION_PLAN_FILE,
   'styles/style-profile.json',
   'assets/asset-registry.json'
 ] as const
@@ -74,10 +79,23 @@ async function collectFingerprintFiles(
       continue
     }
     const rel = relative(rootReal, full).split(sep).join('/')
-    if (EXECUTABLE_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
+    const extension = extname(entry.name).toLowerCase()
+    if (
+      EXECUTABLE_EXTENSIONS.has(extension) ||
+      (rel.startsWith('assets/audio/') && AUDIO_EXTENSIONS.has(extension)) ||
+      (rel.startsWith('assets/video/') && VIDEO_EXTENSIONS.has(extension))
+    ) {
       out.push(rel)
     }
   }
+}
+
+async function hashMediaFile(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) {
+    hash.update(chunk)
+  }
+  return hash.digest('hex')
 }
 
 export async function computeProjectInputFingerprint(
@@ -116,11 +134,16 @@ export async function computeProjectInputFingerprint(
 
   for (const rel of sortedPaths) {
     const abs = await resolveContainedPath(rootReal, rel)
-    const bytes = await readFile(abs).catch(() => null)
-    if (bytes === null) {
+    const extension = extname(rel).toLowerCase()
+    const fileSha =
+      AUDIO_EXTENSIONS.has(extension) || VIDEO_EXTENSIONS.has(extension)
+        ? await hashMediaFile(abs)
+        : await readFile(abs)
+            .then((bytes) => createHash('sha256').update(bytes).digest('hex'))
+            .catch(() => null)
+    if (!fileSha) {
       continue
     }
-    const fileSha = createHash('sha256').update(bytes).digest('hex')
     masterHash.update(`${rel}\0${fileSha}\n`)
     if (rel.endsWith('.html') || rel === 'hyperframes.json') {
       compositionHash.update(`${rel}\0${fileSha}\n`)

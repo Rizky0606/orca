@@ -1,3 +1,7 @@
+import {
+  fetchMotionPackagePreviewForTarget,
+  importVideoStudioMotionPackageForTarget
+} from '@/runtime/video-studio/video-studio-style-client'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { StyleProfile } from '../../../../shared/video-studio/video-studio-style-contract'
 import {
@@ -46,6 +50,17 @@ export function createVideoStudioInspectorMethods(params: {
 
   return {
     ...createVideoStudioDocumentInspectorMethods(params),
+    importMotionPackage: (sourcePath) =>
+      projectId
+        ? importVideoStudioMotionPackageForTarget(target, projectId, sourcePath, pairingRevision)
+        : Promise.resolve(null),
+    fetchMotionPackagePreview: (packageId, preview, signal) =>
+      fetchMotionPackagePreviewForTarget(
+        target,
+        { projectId: projectId ?? '', packageId, preview },
+        signal,
+        pairingRevision
+      ),
     applyStyle: (styleId) =>
       forProject(
         'applyStyle',

@@ -40,6 +40,7 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
   function NativeChatComposerPane(
     {
       dock,
+      tools,
       terminalTabId,
       room,
       editSession,
@@ -368,6 +369,7 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
         <NativeChatComposerRoomProvider mentions={mentions}>
           <NativeChatComposerField
             dock={dock}
+            tools={tools}
             draftScopeKey={draftScopeKey}
             positionTarget={editSession ? undefined : terminalTabId}
             textareaRef={textareaRef}

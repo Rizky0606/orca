@@ -18,6 +18,7 @@ import type { NativeChatOptionPickerRequest } from './session/options/controls/n
 
 export type NativeChatComposerFieldProps = {
   dock?: React.ReactNode
+  tools?: (focusComposer: () => void) => React.ReactNode
   editSession?: { cancel: () => void }
   /** Own draft persistence and native-drop routing by this pane so drops cannot land in another composer. */
   draftScopeKey: string

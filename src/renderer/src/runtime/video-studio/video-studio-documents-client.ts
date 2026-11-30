@@ -7,8 +7,11 @@ import {
   VIDEO_STUDIO_GET_PROJECT_DOCUMENTS_METHOD,
   VIDEO_STUDIO_PATCH_STORYBOARD_FRAME_METHOD,
   VIDEO_STUDIO_REORDER_STORYBOARD_FRAMES_METHOD,
+  VIDEO_STUDIO_SYNTHESIZE_NARRATION_METHOD,
   VIDEO_STUDIO_UPDATE_PROJECT_BRIEF_METHOD,
   VIDEO_STUDIO_UPDATE_PROJECT_SCRIPT_METHOD,
+  VIDEO_STUDIO_UPDATE_AUDIO_MIX_METHOD,
+  VIDEO_STUDIO_UPDATE_VOICE_PROFILE_METHOD,
   VIDEO_STUDIO_UPSERT_RESEARCH_SOURCE_METHOD,
   type VideoStudioAddStoryboardFrameParams,
   type VideoStudioAddStoryboardFrameResult,
@@ -24,14 +27,50 @@ import {
   type VideoStudioPatchStoryboardFrameResult,
   type VideoStudioReorderStoryboardFramesParams,
   type VideoStudioReorderStoryboardFramesResult,
+  type VideoStudioSynthesizeNarrationParams,
   type VideoStudioUpdateProjectBriefParams,
   type VideoStudioUpdateProjectBriefResult,
   type VideoStudioUpdateProjectScriptParams,
   type VideoStudioUpdateProjectScriptResult,
+  type VideoStudioUpdateAudioMixParams,
+  type VideoStudioUpdateVoiceProfileParams,
   type VideoStudioUpsertResearchSourceParams,
   type VideoStudioUpsertResearchSourceResult
 } from '../../../../shared/video-studio/video-studio-document-rpc-contract'
 import { callRuntimeRpc } from '../rpc/calls/runtime-rpc-call'
+
+export function updateVideoStudioVoiceProfileForTarget(
+  target: RuntimeClientTarget,
+  params: VideoStudioUpdateVoiceProfileParams,
+  expectedEnvironmentPairingRevision?: number
+) {
+  return callRuntimeRpc(target, VIDEO_STUDIO_UPDATE_VOICE_PROFILE_METHOD, params, {
+    expectedEnvironmentPairingRevision
+  })
+}
+
+export function updateVideoStudioAudioMixForTarget(
+  target: RuntimeClientTarget,
+  params: VideoStudioUpdateAudioMixParams,
+  expectedEnvironmentPairingRevision?: number
+) {
+  return callRuntimeRpc(target, VIDEO_STUDIO_UPDATE_AUDIO_MIX_METHOD, params, {
+    expectedEnvironmentPairingRevision
+  })
+}
+
+export function synthesizeVideoStudioNarrationForTarget(
+  target: RuntimeClientTarget,
+  params: VideoStudioSynthesizeNarrationParams,
+  expectedEnvironmentPairingRevision?: number
+) {
+  return callRuntimeRpc<VideoStudioPatchStoryboardFrameResult>(
+    target,
+    VIDEO_STUDIO_SYNTHESIZE_NARRATION_METHOD,
+    params,
+    { expectedEnvironmentPairingRevision, timeoutMs: 210_000 }
+  )
+}
 
 export function getVideoStudioProjectDocumentsForTarget(
   target: RuntimeClientTarget,

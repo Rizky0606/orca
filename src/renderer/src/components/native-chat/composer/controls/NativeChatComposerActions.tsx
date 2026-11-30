@@ -29,6 +29,7 @@ import type { NativeChatOptionPickerRequest } from '../../session/options/contro
 import type { NativeChatSteerChordPreview } from '../../../../../../shared/native-chat/input/composer/use-native-chat-steer-chord-preview'
 
 export type NativeChatComposerActionsProps = {
+  tools?: (focusComposer: () => void) => React.ReactNode
   editSession?: { cancel: () => void }
   attachDisabled: boolean
   dictationDisabled: boolean
@@ -71,6 +72,7 @@ export type NativeChatComposerActionsProps = {
 
 // Memoized: typing re-renders the composer per keystroke, and these controls rarely change with it.
 export const NativeChatComposerActions = memo(function NativeChatComposerActions({
+  tools,
   editSession,
   attachDisabled,
   dictationDisabled,
@@ -196,6 +198,7 @@ export const NativeChatComposerActions = memo(function NativeChatComposerActions
 
   const left: NativeChatComposerControl[] = [
     { id: 'attach', priority: 6, content: attach },
+    ...(tools && focusComposer ? [{ id: 'tools', content: tools(focusComposer) }] : []),
     ...(roomReplies ? [{ id: 'room-replies', priority: 6, content: roomReplies }] : []),
     {
       id: 'permissions',

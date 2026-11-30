@@ -8,6 +8,7 @@ import {
   GENERAL_CHAT_LIST_SEARCH_PROVIDERS_METHOD,
   GENERAL_CHAT_LIST_SOURCES_METHOD,
   GENERAL_CHAT_PAUSE_DEEP_RESEARCH_METHOD,
+  GENERAL_CHAT_RESOLVE_TURN_MODE_METHOD,
   GENERAL_CHAT_RESUME_DEEP_RESEARCH_METHOD,
   GENERAL_CHAT_SEARCH_WEB_METHOD,
   GENERAL_CHAT_SET_SEARCH_PROVIDER_KEY_METHOD,
@@ -20,11 +21,17 @@ import {
   GeneralChatListDeepResearchParams,
   GeneralChatListSearchProvidersParams,
   GeneralChatListSourcesParams,
+  GeneralChatResolveTurnModeParams,
   GeneralChatSearchWebParams,
   GeneralChatSetSearchProviderKeyParams,
   GeneralChatStartDeepResearchParams,
   GeneralChatSubscribeDeepResearchParams
 } from '../../../../../shared/general-chat/general-chat-research-contract'
+import { waitForPromiseWithSignal } from '../../../../../shared/concurrency/abort-signal-reason'
+import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
+import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
+import { findGeneralChatHome } from '../../../../general-chat/general-chat-home'
+import { resolveGeneralChatTurnMode } from '../../../../general-chat/general-chat-turn-routing'
 import { openGeneralChatDeepResearchManager } from '../../../../general-chat/research/general-chat-research-registry'
 import type { ResearchTextGenerator } from '../../../../general-chat/research/general-chat-research-synthesis'
 import { GeneralChatSourceStore } from '../../../../general-chat/research/general-chat-source-store'
@@ -42,7 +49,10 @@ function profileDirectory({ runtime }: RpcContext): string {
   return directory
 }
 
-function createHostTextGenerator(sessionId?: string): ResearchTextGenerator | undefined {
+function createHostTextGenerator(
+  sessionId?: string,
+  routing?: { workspaceId: string; signal: AbortSignal }
+): ResearchTextGenerator | undefined {
   if (!sessionId) {
     return undefined
   }
@@ -52,17 +62,55 @@ function createHostTextGenerator(sessionId?: string): ResearchTextGenerator | un
   if (!generateText || !session) {
     return undefined
   }
+  if (
+    routing &&
+    (session.location.workspaceId !== routing.workspaceId ||
+      session.location.executionHostId !== LOCAL_EXECUTION_HOST_ID ||
+      session.location.wslDistro !== null)
+  ) {
+    return undefined
+  }
   return (prompt: string) =>
     generateText({
       agent: session.provider,
       accountHome: session.accountHome,
-      prompt
+      prompt,
+      ...(routing ? { purpose: 'general-chat-routing', signal: routing.signal } : {})
     }).catch(() => null)
 }
 
 const searchService = new GeneralChatWebSearchService()
 
 export const GENERAL_CHAT_RESEARCH_METHODS = [
+  defineMethod({
+    name: GENERAL_CHAT_RESOLVE_TURN_MODE_METHOD,
+    permission: 'workspace',
+    params: GeneralChatResolveTurnModeParams,
+    handler: async ({ sessionId, text }, context) => {
+      const store = context.runtime.requireStore()
+      const { workspace } = findGeneralChatHome(
+        store.getProjectGroups?.() ?? [],
+        store.getFolderWorkspaces?.() ?? []
+      )
+      const deadline = AbortSignal.timeout(6_000)
+      const signal = context.signal ? AbortSignal.any([context.signal, deadline]) : deadline
+      const generateText = workspace
+        ? createHostTextGenerator(sessionId, {
+            workspaceId: folderWorkspaceKey(workspace.id),
+            signal
+          })
+        : undefined
+      const mode = await resolveGeneralChatTurnMode(
+        text,
+        generateText &&
+          ((prompt) => {
+            signal.throwIfAborted()
+            return waitForPromiseWithSignal(generateText(prompt), signal)
+          })
+      )
+      return { mode }
+    }
+  }),
   defineMethod({
     name: GENERAL_CHAT_SEARCH_WEB_METHOD,
     permission: 'workspace',
@@ -141,11 +189,12 @@ export const GENERAL_CHAT_RESEARCH_METHODS = [
     params: GeneralChatStartDeepResearchParams,
     handler: async (params, context) => {
       const directory = profileDirectory(context)
-      const manager = await openGeneralChatDeepResearchManager(directory, {
-        searchService,
-        generateText: createHostTextGenerator(params.sessionId)
-      })
-      return { job: await manager.start(params) }
+      const manager = await openGeneralChatDeepResearchManager(directory, { searchService })
+      return {
+        job: await manager.start(params, {
+          generateText: createHostTextGenerator(params.sessionId)
+        })
+      }
     }
   }),
   defineMethod({
@@ -189,7 +238,7 @@ export const GENERAL_CHAT_RESEARCH_METHODS = [
       const manager = await openGeneralChatDeepResearchManager(profileDirectory(context), {
         searchService
       })
-      return { job: await manager.resume(jobId) }
+      return { job: await manager.resume(jobId, createHostTextGenerator) }
     }
   }),
   defineMethod({

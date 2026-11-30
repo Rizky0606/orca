@@ -62,7 +62,7 @@ async function readRenderChunk(
     throw new Error('video_studio_render_not_found')
   }
   const projectDir = resolveVideoStudioProjectDir(directory, projectId)
-  const filePath = resolveVideoStudioRenderOutputFile(projectDir, record.fileName)
+  const filePath = await resolveVideoStudioRenderOutputFile(projectDir, record.fileName)
   const handle = await open(filePath, 'r').catch((error) => {
     throw new Error('video_studio_render_file_missing', { cause: error })
   })
@@ -152,10 +152,12 @@ export const VIDEO_STUDIO_METHODS = [
     name: VIDEO_STUDIO_SCAFFOLD_COMPOSITION_METHOD,
     permission: 'workspace',
     params: VideoStudioScaffoldCompositionParams,
-    handler: ({ projectId, overwrite, styleProfileId }, context) =>
+    handler: ({ projectId, overwrite, fromStoryboard, styleProfileId }, context) =>
       runVideoStudioRpc(context, async () => {
         const { project, manager } = await requireProject(context, projectId)
-        return manager.scaffoldComposition(project, { overwrite, styleProfileId })
+        return fromStoryboard
+          ? manager.buildStoryboard(project)
+          : manager.scaffoldComposition(project, { overwrite, styleProfileId })
       })
   }),
   defineMethod({
@@ -182,10 +184,12 @@ export const VIDEO_STUDIO_METHODS = [
     name: VIDEO_STUDIO_START_RENDER_METHOD,
     permission: 'workspace',
     params: VideoStudioStartRenderParams,
-    handler: ({ projectId, quality, startSeconds, endSeconds }, context) =>
+    handler: ({ projectId, quality, generate3d, startSeconds, endSeconds }, context) =>
       runVideoStudioRpc(context, async () => {
         const { project, manager } = await requireProject(context, projectId)
-        return { job: await manager.startRender(project, quality, { startSeconds, endSeconds }) }
+        return {
+          job: await manager.startRender(project, quality, { generate3d, startSeconds, endSeconds })
+        }
       })
   }),
   defineMethod({

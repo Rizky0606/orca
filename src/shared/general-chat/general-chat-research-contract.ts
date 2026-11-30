@@ -3,6 +3,8 @@ import { StyleIdSchema } from '../video-studio/video-studio-style-contract'
 
 // ─── RPC Method Constants ────────────────────────────────────────────────────
 
+export const GENERAL_CHAT_RESOLVE_TURN_MODE_METHOD = 'generalChat.resolveTurnMode'
+export const GENERAL_CHAT_TURN_ROUTING_PROMPT_OPENING = 'Classify this General Chat message.'
 export const GENERAL_CHAT_SEARCH_WEB_METHOD = 'generalChat.searchWeb'
 export const GENERAL_CHAT_LIST_SOURCES_METHOD = 'generalChat.listSources'
 export const GENERAL_CHAT_DELETE_SOURCE_METHOD = 'generalChat.deleteSource'
@@ -39,7 +41,10 @@ export const GeneralChatJobIdSchema = z
 
 export const GeneralChatSourceIdSchema = z.string().trim().min(1).max(160)
 
-export const GeneralChatModeSchema = z.enum(['normal', 'web-search', 'deep-research'])
+export const GeneralChatTurnModeSchema = z.enum(['normal', 'web-search', 'deep-research'])
+export type GeneralChatTurnMode = z.infer<typeof GeneralChatTurnModeSchema>
+
+export const GeneralChatModeSchema = z.enum(['auto', ...GeneralChatTurnModeSchema.options])
 export type GeneralChatMode = z.infer<typeof GeneralChatModeSchema>
 
 export const ConfigurableSearchProviderSchema = z.enum(['tavily', 'brave', 'exa'])
@@ -159,9 +164,26 @@ export type DeepResearchJobsEvent = z.infer<typeof DeepResearchJobsEventSchema>
 
 // ─── RPC Params & Results ────────────────────────────────────────────────────
 
+const GeneralChatQuerySchema = z.string().trim().min(1).max(1000)
+
+export const GeneralChatResolveTurnModeParams = z.strictObject({
+  sessionId: GeneralChatSessionIdSchema,
+  text: GeneralChatQuerySchema
+})
+
+export const GeneralChatResolveTurnModeResult = z.strictObject({
+  mode: GeneralChatTurnModeSchema
+})
+
+export function canClassifyGeneralChatTurn(text: string): boolean {
+  return (
+    !text.startsWith('/') && !/[\r\n]/.test(text) && GeneralChatQuerySchema.safeParse(text).success
+  )
+}
+
 export const GeneralChatSearchWebParams = z.strictObject({
   sessionId: GeneralChatSessionIdSchema.optional(),
-  query: z.string().trim().min(1).max(1000),
+  query: GeneralChatQuerySchema,
   provider: WebSearchProviderIdSchema.default('auto'),
   maxResults: z.number().int().min(1).max(10).default(5),
   fetchTopPages: z.number().int().min(0).max(5).default(3)
@@ -209,7 +231,7 @@ export const GeneralChatSetSearchProviderKeyResult = z.object({
 export const GeneralChatStartDeepResearchParams = z.strictObject({
   sessionId: GeneralChatSessionIdSchema.optional(),
   agent: z.string().trim().min(1).max(64).optional(),
-  topic: z.string().trim().min(1).max(1000),
+  topic: GeneralChatQuerySchema,
   provider: WebSearchProviderIdSchema.default('auto'),
   maxSteps: z.number().int().min(2).max(6).default(4)
 })

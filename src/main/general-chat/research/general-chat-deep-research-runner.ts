@@ -28,7 +28,6 @@ export type DeepResearchManagerOptions = {
   searchService: GeneralChatWebSearchService
   sourceStore?: GeneralChatSourceStore
   jobStore?: GeneralChatResearchJobStore
-  generateText?: ResearchTextGenerator
 }
 
 /** Coordinates resumable Deep Research jobs, incremental source collection, and live notifications. */
@@ -83,7 +82,7 @@ export class GeneralChatDeepResearchManager {
 
   async start(
     params: GeneralChatStartDeepResearchParams,
-    options: { maxSteps?: number } = {}
+    options: { maxSteps?: number; generateText?: ResearchTextGenerator } = {}
   ): Promise<DeepResearchJob> {
     if (this.disposed) {
       throw new Error(GENERAL_CHAT_RESEARCH_DISPOSED_CODE)
@@ -109,7 +108,7 @@ export class GeneralChatDeepResearchManager {
     }
     const saved = await this.jobStore.upsert(initial)
     this.notify()
-    this.launchExecution(jobId, options.maxSteps ?? params.maxSteps ?? 4)
+    this.launchExecution(jobId, options.maxSteps ?? params.maxSteps ?? 4, options.generateText)
     return saved
   }
 
@@ -140,7 +139,10 @@ export class GeneralChatDeepResearchManager {
     return latest
   }
 
-  async resume(jobId: string): Promise<DeepResearchJob> {
+  async resume(
+    jobId: string,
+    resolveTextGenerator?: (sessionId?: string) => ResearchTextGenerator | undefined
+  ): Promise<DeepResearchJob> {
     if (this.disposed) {
       throw new Error(GENERAL_CHAT_RESEARCH_DISPOSED_CODE)
     }
@@ -151,6 +153,7 @@ export class GeneralChatDeepResearchManager {
     if (!canResumeDeepResearch(job.status)) {
       throw new Error(GENERAL_CHAT_RESEARCH_INVALID_TRANSITION_CODE)
     }
+    const generateText = resolveTextGenerator?.(job.sessionId)
     this.interruptReasons.delete(jobId)
     const resumed = await this.jobStore.upsert({
       ...job,
@@ -159,7 +162,7 @@ export class GeneralChatDeepResearchManager {
       updatedAt: Date.now()
     })
     this.notify()
-    this.launchExecution(jobId, Math.max(job.steps.length, 4))
+    this.launchExecution(jobId, Math.max(job.steps.length, 4), generateText)
     return resumed
   }
 
@@ -202,10 +205,25 @@ export class GeneralChatDeepResearchManager {
     return updated
   }
 
-  private launchExecution(jobId: string, maxSteps: number): void {
+  private launchExecution(
+    jobId: string,
+    maxSteps: number,
+    generateText?: ResearchTextGenerator
+  ): void {
     const controller = new AbortController()
     this.controllers.set(jobId, controller)
-    const task = this.executeJob(jobId, maxSteps, controller.signal).finally(() => {
+    const task = executeGeneralChatDeepResearchJob({
+      jobId,
+      maxSteps,
+      signal: controller.signal,
+      searchService: this.options.searchService,
+      sourceStore: this.sourceStore,
+      jobStore: this.jobStore,
+      generateText,
+      isInterrupted: (id, activeSignal) => Boolean(this.isInterrupted(id, activeSignal)),
+      saveAndNotify: (job) => this.saveAndNotify(job),
+      handleInterrupt: (id, fallback) => this.handleInterrupt(id, fallback)
+    }).finally(() => {
       this.controllers.delete(jobId)
       this.activeRuns.delete(jobId)
     })
@@ -220,21 +238,6 @@ export class GeneralChatDeepResearchManager {
 
   private isInterrupted(jobId: string, signal: AbortSignal): InterruptReason | null {
     return this.interruptReasons.get(jobId) ?? (signal.aborted ? 'pause' : null)
-  }
-
-  private async executeJob(jobId: string, maxSteps: number, signal: AbortSignal): Promise<void> {
-    await executeGeneralChatDeepResearchJob({
-      jobId,
-      maxSteps,
-      signal,
-      searchService: this.options.searchService,
-      sourceStore: this.sourceStore,
-      jobStore: this.jobStore,
-      generateText: this.options.generateText,
-      isInterrupted: (id, activeSignal) => Boolean(this.isInterrupted(id, activeSignal)),
-      saveAndNotify: (job) => this.saveAndNotify(job),
-      handleInterrupt: (id, fallback) => this.handleInterrupt(id, fallback)
-    })
   }
 
   private async handleInterrupt(jobId: string, fallback: DeepResearchJob): Promise<void> {

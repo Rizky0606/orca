@@ -1,12 +1,11 @@
 import { conversationNameTaskPrompt } from '../../../shared/source-control/ai/generation/conversation-name-generation'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { waitForPromiseWithSignal } from '../../../shared/concurrency/abort-signal-reason'
 import type { StructuredAgentSessionAdapter } from '../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
 import { ProviderAcquisitionStarts } from '../../provider-process/provider-acquisition-starts'
-import { removeAntigravitySignInSessionFiles } from '../../antigravity/antigravity-sign-in-session-files'
 import { SOURCE_CONTROL_GENERATION_TIMEOUT_MS } from '../../text-generation/execution/source-control-generation-limits'
 import { resolveAcpLaunchInvocation } from '../launch/acp-structured-launch-resolution'
 import { acpLaunchSpecForAccount } from '../launch/acp-launch-command'
@@ -20,6 +19,7 @@ import {
   cleanupAcpTextTaskProtocol,
   cleanupGrokTextTaskSession,
   denyAcpTextTaskPermission,
+  disposeAcpTextTaskFiles,
   rejectAcpTextTaskWork,
   TASK_ENV_TO_DELETE
 } from './acp-text-task-policy'
@@ -72,14 +72,17 @@ export class AcpTextTasks {
     observeRoot: (connection: AcpStructuredConnection) => void
   ): Promise<string | null> {
     const { spec } = this.deps
-    const namingPrompt = conversationNameTaskPrompt(input.prompt)
+    const routing = input.purpose === 'general-chat-routing'
+    const prompt = routing ? input.prompt : conversationNameTaskPrompt(input.prompt)
     const deadlineAt = Date.now() + SOURCE_CONTROL_GENERATION_TIMEOUT_MS
     const deadline = new AbortController()
     const timer = setTimeout(
       () => deadline.abort(new Error('Chat naming timed out')),
       SOURCE_CONTROL_GENERATION_TIMEOUT_MS
     )
-    const signal = AbortSignal.any([parent, deadline.signal])
+    const signal = AbortSignal.any(
+      input.signal ? [parent, deadline.signal, input.signal] : [parent, deadline.signal]
+    )
     const stale = Symbol('stale naming task')
     const checkCurrent = (): void => {
       signal.throwIfAborted()
@@ -103,17 +106,7 @@ export class AcpTextTasks {
         return
       }
       disposed = true
-      try {
-        if (spec.agent === 'antigravity') {
-          await removeAntigravitySignInSessionFiles(home, sessionId, cwd)
-        }
-        await rm(cwd, { recursive: true, force: true })
-      } catch (error) {
-        this.deps.logger?.warn('Naming helper files could not be removed', {
-          scope: 'acp-text-task',
-          error
-        })
-      }
+      await disposeAcpTextTaskFiles({ agent: spec.agent, home, sessionId, cwd }, this.deps.logger)
     }
     try {
       signal.throwIfAborted()
@@ -215,7 +208,11 @@ export class AcpTextTasks {
         env: launch.env,
         antigravityChatAuth: launch.antigravityChatAuth
       })
-      if (spec.agent === 'grok' && grokTextTaskPreservesAccount(initialized, authMethodId)) {
+      if (
+        !routing &&
+        spec.agent === 'grok' &&
+        grokTextTaskPreservesAccount(initialized, authMethodId)
+      ) {
         headless = true
         sessionId = promptId
         if (authMethodId) {
@@ -230,7 +227,7 @@ export class AcpTextTasks {
             envToDelete: [...launch.envToDelete, ...TASK_ENV_TO_DELETE]
           },
           cwd,
-          prompt: namingPrompt,
+          prompt,
           sessionId,
           signal: taskSignal,
           timeoutMs: Math.max(1, deadlineAt - Date.now())
@@ -268,7 +265,7 @@ export class AcpTextTasks {
       checkCurrent()
       const response = await waitForPromiseWithSignal(
         Promise.race([
-          server.prompt([{ type: 'text', text: namingPrompt }], { promptId, requestId: promptId }),
+          server.prompt([{ type: 'text', text: prompt }], { promptId, requestId: promptId }),
           terminal.promise
         ]),
         taskSignal

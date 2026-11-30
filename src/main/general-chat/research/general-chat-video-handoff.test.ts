@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as z from 'zod'
@@ -11,7 +11,10 @@ import { parseStoryboardMarkdown } from '../../video-studio/documents/video-stud
 import { VideoStudioStyleStore } from '../../video-studio/style/video-studio-style-store'
 import { openVideoStudioCatalog } from '../../video-studio/video-studio-catalog'
 import { resolveVideoStudioProjectDir } from '../../video-studio/video-studio-composition-paths'
-import { disposeAllVideoStudioJobManagers } from '../../video-studio/video-studio-job-registry'
+import {
+  disposeAllVideoStudioJobManagers,
+  openVideoStudioJobManager
+} from '../../video-studio/video-studio-job-registry'
 import { GeneralChatResearchJobStore } from './general-chat-research-job-store'
 import { GeneralChatSourceStore } from './general-chat-source-store'
 import { handoffGeneralChatToVideoStudio } from './general-chat-video-handoff'
@@ -205,4 +208,45 @@ it('applies custom Host Library styleProfileId and rejects unknown styleProfileI
     .object({ id: z.string(), sourceTier: z.string().optional() })
     .parse(JSON.parse(await readFile(join(projectDir, 'styles', 'style-profile.json'), 'utf8')))
   expect(projectStyle.id).toBe('brand-heat-pack')
+})
+
+it('rejects a customized opening even when it has a current render approval', async () => {
+  const { projectId } = await handoffGeneralChatToVideoStudio(profileDir, {
+    title: 'Thermal Conductivity',
+    briefMarkdown: 'Explain Fourier conduction with copper vs air.',
+    aspectRatio: '16:9',
+    durationSeconds: 24,
+    engine: 'hyperframes'
+  })
+  const manager = await openVideoStudioJobManager(profileDir)
+  expect((await manager.getCompositionState(projectId)).canGenerate3dFromResearch).toBe(true)
+
+  const projectDir = resolveVideoStudioProjectDir(profileDir, projectId)
+  const opening = join(projectDir, 'compositions', '01-opening.html')
+  const customized = (await readFile(opening, 'utf8')).replace(
+    'Orca Video Studio',
+    'Thermodynamics Studio'
+  )
+  await writeFile(opening, customized)
+  await manager.trustStore.approveProjectExecution({
+    projectId,
+    projectDir,
+    trustState: 'approved-render'
+  })
+  expect((await manager.getCompositionState(projectId)).canGenerate3dFromResearch).toBeUndefined()
+
+  const catalog = await openVideoStudioCatalog(profileDir)
+  const project = (await catalog.get(projectId))!
+  const finished = new Promise<void>((resolve) => {
+    const unsubscribe = manager.subscribe(() => {
+      if (manager.getJobSnapshot(projectId)?.status === 'failed') {
+        unsubscribe()
+        resolve()
+      }
+    })
+  })
+  await manager.startRender(project, 'draft', { generate3d: true })
+  await finished
+  expect(manager.getJobSnapshot(projectId)?.error).toBe('video_studio_auto_3d_existing_files')
+  expect(await readFile(opening, 'utf8')).toBe(customized)
 })

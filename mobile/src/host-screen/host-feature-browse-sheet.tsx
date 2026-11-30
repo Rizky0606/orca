@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
-import type { VideoStudioProject } from '../../../src/shared/video-studio/video-studio-project'
 import { BottomDrawer } from '../components/bottom-drawer/BottomDrawer'
 import { BottomDrawerModalHost } from '../components/bottom-drawer/bottom-drawer-modal-host'
 import { useBottomDrawerModalHostBackClaim } from '../components/bottom-drawer/bottom-drawer-modal-host-scope'
@@ -13,6 +12,7 @@ import {
   openMobileStructuredSession
 } from '../session/native-chat/agent-session/open-mobile-structured-session'
 import { listHostGeneralChats, listHostVideoProjects } from './host-feature-browse-operations'
+import { HostVideoProjectInspector } from './host-video-project-inspector'
 import type { HostScreenController } from './use-host-screen-controller'
 
 export type HostBrowseFeature = 'general-chat' | 'video-studio'
@@ -48,15 +48,16 @@ function BrowseDrawer({
   const [projects, setProjects] = useState<Awaited<
     ReturnType<typeof listHostVideoProjects>
   > | null>(null)
-  const [selected, setSelected] = useState<VideoStudioProject | null>(null)
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
+  const selected = projects?.projects.find((project) => project.id === selectedProjectId)
   const owner = useRef(0)
-  useBottomDrawerModalHostBackClaim(selected ? () => setSelected(null) : null)
+  useBottomDrawerModalHostBackClaim(selected ? () => setSelectedProjectId(null) : null)
 
   useEffect(() => {
     const revision = ++owner.current
     setChats(null)
     setProjects(null)
-    setSelected(null)
+    setSelectedProjectId(null)
     setError(null)
     setOpening(false)
     if (!feature || !client || connState !== 'connected') {
@@ -165,7 +166,12 @@ function BrowseDrawer({
           subtitle={state.hostName}
           onClose={onClose}
           {...(selected
-            ? { onBack: { label: t('common.back', 'Back'), onPress: () => setSelected(null) } }
+            ? {
+                onBack: {
+                  label: t('common.back', 'Back'),
+                  onPress: () => setSelectedProjectId(null)
+                }
+              }
             : {})}
         />
         {loading ? <SettingsNote>{t('common.loading', 'Loading…')}</SettingsNote> : null}
@@ -214,26 +220,36 @@ function BrowseDrawer({
         ) : null}
         {feature === 'video-studio' && projects ? (
           selected ? (
-            <SettingsSection>
-              <ListRow title={t('videoStudio.stage', 'Stage')} value={selected.workflowStage} />
-              <ListRow
-                title={t('videoStudio.aspectRatio', 'Aspect ratio')}
-                value={selected.aspectRatio}
-              />
-              <ListRow
-                title={t('videoStudio.duration', 'Duration')}
-                value={`${selected.durationSeconds} s`}
-              />
-              <ListRow title={t('videoStudio.engine', 'Engine')} value={selected.engine} />
-              <ListRow title={t('videoStudio.fps', 'FPS')} value={`${selected.fps} fps`} />
-              <ListRow
-                title={t('videoStudio.renders', 'Renders')}
-                value={String(selected.renders.length)}
-              />
-              {selected.prompt ? (
-                <ListRow title={t('videoStudio.prompt', 'Prompt')} subtitle={selected.prompt} />
+            <>
+              <SettingsSection>
+                <ListRow title={t('videoStudio.stage', 'Stage')} value={selected.workflowStage} />
+                <ListRow
+                  title={t('videoStudio.aspectRatio', 'Aspect ratio')}
+                  value={selected.aspectRatio}
+                />
+                <ListRow
+                  title={t('videoStudio.duration', 'Duration')}
+                  value={`${selected.durationSeconds} s`}
+                />
+                <ListRow title={t('videoStudio.engine', 'Engine')} value={selected.engine} />
+                <ListRow title={t('videoStudio.fps', 'FPS')} value={`${selected.fps} fps`} />
+                <ListRow
+                  title={t('videoStudio.renders', 'Renders')}
+                  value={String(selected.renders.length)}
+                />
+                {selected.prompt ? (
+                  <ListRow title={t('videoStudio.prompt', 'Prompt')} subtitle={selected.prompt} />
+                ) : null}
+              </SettingsSection>
+              {client && connState === 'connected' ? (
+                <HostVideoProjectInspector
+                  key={selected.id}
+                  client={client}
+                  project={selected}
+                  onCatalogUpdate={setProjects}
+                />
               ) : null}
-            </SettingsSection>
+            </>
           ) : (
             <SettingsSection>
               {projects.projects.length ? (
@@ -242,7 +258,7 @@ function BrowseDrawer({
                     key={project.id}
                     title={project.title}
                     subtitle={project.workflowStage}
-                    onPress={() => setSelected(project)}
+                    onPress={() => setSelectedProjectId(project.id)}
                   />
                 ))
               ) : (

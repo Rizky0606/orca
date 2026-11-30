@@ -1,24 +1,30 @@
 import type { RefObject } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Globe } from 'lucide-react'
 import NativeChatView from '@/components/native-chat/NativeChatView'
 import { NativeChatSettingsButton } from '@/components/native-chat/appearance/NativeChatSettingsButton'
 import { NativeChatComposerEditorOwner } from '@/components/native-chat/composer/editor/native-chat-composer-editor-owner'
 import { NativeChatHostOutageOwner } from '@/components/native-chat/host-access/native-chat-host-outage-owner'
 import { NativeChatPaneLifetime } from '@/components/native-chat/pane/ownership/native-chat-pane-lifetime'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
-import { isActiveDeepResearchStatus } from '../../../../shared/general-chat/general-chat-contract'
+import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import { GeneralChatDeepResearchPanel } from './GeneralChatDeepResearchPanel'
-import { GeneralChatModeSwitcher } from './GeneralChatModeSwitcher'
 import { GeneralChatSourcesPanel } from './GeneralChatSourcesPanel'
+import { GeneralChatModeSwitcher } from './GeneralChatModeSwitcher'
 import type { GeneralChatConversation } from './use-general-chat-controller'
-import type { GeneralChatResearchController } from './use-general-chat-research'
+import {
+  useGeneralChatResearch,
+  type GeneralChatResearchController
+} from './use-general-chat-research'
 
 export function GeneralChatTranscriptPane({
   conversation,
   target,
-  research,
+  hostId,
+  pairingRevision,
+  researchOverride,
   transcriptTitleId,
   transcriptTitleRef,
   backButtonRef,
@@ -27,7 +33,9 @@ export function GeneralChatTranscriptPane({
 }: {
   conversation: GeneralChatConversation
   target: RuntimeClientTarget
-  research: GeneralChatResearchController
+  hostId?: ExecutionHostId
+  pairingRevision?: number
+  researchOverride?: GeneralChatResearchController
   transcriptTitleId: string
   transcriptTitleRef: RefObject<HTMLHeadingElement | null>
   backButtonRef: RefObject<HTMLButtonElement | null>
@@ -35,9 +43,16 @@ export function GeneralChatTranscriptPane({
   onBack: () => void
 }): React.JSX.Element {
   const t = useTranslate()
-  const activeResearchCount = research.jobs.filter((job) =>
-    isActiveDeepResearchStatus(job.status)
-  ).length
+  const liveResearch = useGeneralChatResearch({
+    sessionId: conversation.sessionId,
+    agent: conversation.agent,
+    target,
+    hostId,
+    pairingRevision,
+    enabled: !researchOverride
+  })
+  const research = researchOverride ?? liveResearch
+  const sourcesOpen = research.openPanel === 'sources'
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-labelledby={transcriptTitleId}>
@@ -61,19 +76,23 @@ export function GeneralChatTranscriptPane({
         >
           {conversation.title}
         </h2>
+        <Button
+          type="button"
+          size="xs"
+          variant={sourcesOpen ? 'secondary' : 'ghost'}
+          aria-expanded={sourcesOpen}
+          onClick={() => research.togglePanel('sources')}
+        >
+          <Globe aria-hidden="true" />
+          {t('generalChat.sources.button', 'Sources')}
+          {research.sources.length > 0 ? (
+            <Badge variant="secondary">{research.sources.length}</Badge>
+          ) : null}
+        </Button>
         <NativeChatSettingsButton standalone />
       </header>
 
-      <GeneralChatModeSwitcher
-        mode={research.mode}
-        onModeChange={research.setMode}
-        sourcesCount={research.sources.length}
-        activeResearchCount={activeResearchCount}
-        openPanel={research.openPanel}
-        onTogglePanel={research.togglePanel}
-      />
-
-      {research.openPanel === 'sources' ? (
+      {sourcesOpen ? (
         <GeneralChatSourcesPanel
           sources={research.sources}
           searching={research.searching}
@@ -87,28 +106,10 @@ export function GeneralChatTranscriptPane({
         />
       ) : null}
 
-      {research.openPanel === 'research' ? (
-        <GeneralChatDeepResearchPanel
-          jobs={research.jobs}
-          selectedJob={research.selectedJob}
-          selectedCitations={research.selectedCitations}
-          busyAction={research.busyAction}
-          error={research.error}
-          onSelectJob={research.selectJob}
-          onStartResearch={research.startResearch}
-          onPauseJob={research.pauseJob}
-          onResumeJob={research.resumeJob}
-          onCancelJob={research.cancelJob}
-          onSendReportToChat={research.sendReportToChat}
-          onHandoffToVideoStudio={(job) => research.handoffToVideoStudio(job)}
-          onClose={() => research.togglePanel('research')}
-        />
-      ) : null}
-
       {setupErrorBanner}
 
       <div className="min-h-0 flex-1">
-        <NativeChatPaneLifetime key={conversation.sessionId} isVisible>
+        <NativeChatPaneLifetime isVisible>
           <NativeChatHostOutageOwner target={target}>
             <NativeChatComposerEditorOwner>
               <NativeChatView
@@ -120,6 +121,19 @@ export function GeneralChatTranscriptPane({
                 target={target}
                 agent={conversation.agent}
                 prepareTurn={research.prepareTurn}
+                composerTools={(focusComposer) => (
+                  <GeneralChatModeSwitcher
+                    mode={research.mode}
+                    onModeChange={research.setMode}
+                    preparing={
+                      research.preparing ||
+                      research.searching ||
+                      research.busyAction === 'start-research'
+                    }
+                    focusComposer={focusComposer}
+                  />
+                )}
+                composerAccessory={<GeneralChatDeepResearchPanel research={research} />}
                 isVisible
                 isFocusedGroup
               />

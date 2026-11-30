@@ -13,16 +13,30 @@ import {
   type VideoStudioGetProjectDocumentsResult,
   type VideoStudioPatchStoryboardFrameResult,
   type VideoStudioReorderStoryboardFramesResult,
+  type VideoStudioSynthesizeNarrationParams,
   type VideoStudioUpdateProjectBriefResult,
   type VideoStudioUpdateProjectScriptResult,
+  type VideoStudioUpdateAudioMixParams,
+  type VideoStudioUpdateVoiceProfileParams,
   type VideoStudioUpsertResearchSourceResult
 } from '../../../shared/video-studio/video-studio-document-rpc-contract'
 import type { StoryboardDocument } from '../../../shared/video-studio/video-studio-storyboard-contract'
+import {
+  DEFAULT_VIDEO_STUDIO_VOICE,
+  VIDEO_STUDIO_TTS_TEXT_LIMIT
+} from '../../../shared/video-studio/video-studio-voice-profile'
+import { synthesizeKokoroNarration } from '../engines/kokoro-narration'
 import { computeProjectInputFingerprint } from '../engines/project-input-fingerprint'
+import type { VideoEngineProcessDeps } from '../engines/video-render-engine'
 import { resolveVideoStudioProjectDir } from '../video-studio-composition-paths'
 import { VideoStudioLockCoordinator } from '../video-studio-locks'
-import { VideoStudioTransactionCoordinator } from '../video-studio-transactions'
+import {
+  VideoStudioTransactionCoordinator,
+  type TransactionFileOperation
+} from '../video-studio-transactions'
 import type { VideoStudioTrustStore } from '../video-studio-trust-store'
+import { sha256Bytes, VIDEO_STUDIO_FILE_CONFLICT_ERROR } from '../video-studio-tx-journal'
+import { parseDurationSeconds } from './composition-html-inspector'
 import {
   assertExpectedRevision,
   commitBriefUpdate,
@@ -38,6 +52,7 @@ import {
   applyPatchStoryboardFrame,
   applyReorderStoryboardFrames
 } from './storyboard-frame-mutations'
+import { updateStoryboardAudioMixMarkdown } from './storyboard-markdown-serializer'
 import {
   detectLineEnding,
   formatStoryboardMarkdown,
@@ -201,34 +216,104 @@ export class VideoStudioProjectDocumentsStore {
     )
   }
 
+  updateVoiceProfile({
+    projectId,
+    voiceProfile,
+    expectedRevision
+  }: VideoStudioUpdateVoiceProfileParams) {
+    return this.mutateStoryboard(projectId, expectedRevision, (doc) => ({
+      storyboard: { ...doc, frontmatter: { ...doc.frontmatter, voiceProfile } },
+      result: { voiceProfile }
+    }))
+  }
+
+  updateAudioMix({ projectId, audioMix, expectedRevision }: VideoStudioUpdateAudioMixParams) {
+    return this.commitStoryboard(projectId, expectedRevision, (raw) => {
+      const content = updateStoryboardAudioMixMarkdown(raw, audioMix)
+      return { content, result: { audioMix, storyboard: parseStoryboardMarkdown(content) } }
+    })
+  }
+
+  async synthesizeNarration(
+    { projectId, sceneId, expectedRevision }: VideoStudioSynthesizeNarrationParams,
+    deps: VideoEngineProcessDeps
+  ): Promise<VideoStudioPatchStoryboardFrameResult> {
+    const projectDir = resolveVideoStudioProjectDir(this.profileDir, projectId)
+    const disk = await readContainedDisk(projectDir, 'STORYBOARD.md')
+    assertExpectedRevision(disk.sha256, expectedRevision)
+    if (!disk.bytes || !disk.sha256) {
+      throw new Error('video_studio_scene_not_found')
+    }
+    const doc = parseStoryboardMarkdown(disk.bytes.toString('utf8'))
+    const frame = doc.frames.find((candidate) => candidate.sceneId === sceneId)
+    if (!frame) {
+      throw new Error('video_studio_scene_not_found')
+    }
+    if (frame.engine !== 'hyperframes') {
+      throw new Error('video_studio_engine_unavailable')
+    }
+    const text = frame.voiceover?.trim()
+    const duration = parseDurationSeconds(frame.duration)
+    if (!text || text.length > VIDEO_STUDIO_TTS_TEXT_LIMIT || !duration) {
+      throw new Error('video_studio_tts_invalid_scene')
+    }
+    if (doc.frontmatter.extra?.voice_profile !== undefined) {
+      throw new Error('video_studio_voice_profile_invalid')
+    }
+    const profile = doc.frontmatter.voiceProfile ?? DEFAULT_VIDEO_STUDIO_VOICE
+    const wav = await synthesizeKokoroNarration(deps, { text, duration }, profile)
+    const hash = sha256Bytes(wav)
+    const relativePath = `assets/audio/generated/${hash}.wav`
+    const existing = await readContainedDisk(projectDir, relativePath)
+    if (existing.exists && existing.sha256 !== hash) {
+      throw new Error(VIDEO_STUDIO_FILE_CONFLICT_ERROR)
+    }
+    return this.mutateStoryboard(
+      projectId,
+      disk.sha256,
+      (current) => applyPatchStoryboardFrame(current, sceneId, { voiceoverFile: relativePath }),
+      [{ relativePath, content: wav, expectedSha256: existing.sha256 }]
+    )
+  }
+
   private mutateStoryboard<T extends Record<string, unknown>>(
     projectId: string,
     expectedRevision: string | undefined,
-    apply: (doc: StoryboardDocument) => { storyboard: StoryboardDocument; result: T }
+    apply: (doc: StoryboardDocument) => { storyboard: StoryboardDocument; result: T },
+    additionalFiles: readonly TransactionFileOperation[] = []
   ): Promise<T & { storyboard: StoryboardDocument; revision: string }> {
+    return this.commitStoryboard(
+      projectId,
+      expectedRevision,
+      (raw) => {
+        const { storyboard, result } = apply(parseStoryboardMarkdown(raw))
+        const content = formatStoryboardMarkdown(storyboard, { eol: detectLineEnding(raw) })
+        return { content, result: { ...result, storyboard } }
+      },
+      additionalFiles
+    )
+  }
+
+  private commitStoryboard<T extends Record<string, unknown>>(
+    projectId: string,
+    expectedRevision: string | undefined,
+    update: (raw: string) => { content: string; result: T },
+    additionalFiles: readonly TransactionFileOperation[] = []
+  ): Promise<T & { revision: string }> {
     return this.locks.withProjectLock(projectId, async () => {
       const projectDir = resolveVideoStudioProjectDir(this.profileDir, projectId)
       const disk = await readContainedDisk(projectDir, 'STORYBOARD.md')
       assertExpectedRevision(disk.sha256, expectedRevision)
-      const raw = disk.bytes?.toString('utf8') ?? ''
-      const eol = raw ? detectLineEnding(raw) : '\n'
-      const currentDoc: StoryboardDocument = raw
-        ? parseStoryboardMarkdown(raw)
-        : { frontmatter: {}, frames: [], lockedSections: [] }
-      const { storyboard, result } = apply(currentDoc)
-      const formatted = formatStoryboardMarkdown(storyboard, { eol })
+      const { content, result } = update(disk.bytes?.toString('utf8') ?? '')
       const txRes = await this.tx.runProjectTransaction({
         projectDir,
         projectId,
         operations: [
-          { relativePath: 'STORYBOARD.md', content: formatted, expectedSha256: disk.sha256 }
+          ...additionalFiles,
+          { relativePath: 'STORYBOARD.md', content, expectedSha256: disk.sha256 }
         ]
       })
-      return {
-        ...result,
-        storyboard,
-        revision: txRes.revisions['STORYBOARD.md']!
-      }
+      return { ...result, revision: txRes.revisions['STORYBOARD.md']! }
     })
   }
 }

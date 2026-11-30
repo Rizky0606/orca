@@ -163,34 +163,36 @@ export function VideoStudioProjectForm({
           </div>
         </div>
         <div className="grid min-w-0 gap-4 @sm:grid-cols-2">
-          <div className="grid min-w-0 content-start gap-2">
-            <Label htmlFor={`${formId}-engine`}>{t('videoStudio.engine', 'Render engine')}</Label>
-            <Select
-              value={draft.engine}
-              disabled={busy}
-              onValueChange={(value) => {
-                const engine = VideoStudioEngineSchema.safeParse(value)
-                if (engine.success) {
-                  change('engine', engine.data)
-                }
-              }}
-            >
-              <SelectTrigger id={`${formId}-engine`} className="min-h-11 w-full @lg:min-h-9">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                <SelectItem value="hyperframes" className="min-h-11 sm:min-h-8">
-                  {t('videoStudio.engineHyperFrames', 'HyperFrames')}
-                </SelectItem>
-                <SelectItem value="remotion" disabled className="min-h-11 sm:min-h-8">
-                  <span className="flex items-center gap-2">
-                    <span>{t('videoStudio.engineRemotion', 'Remotion')}</span>
-                    <Badge variant="comingSoon">{t('videoStudio.phaseSix', 'Phase 6')}</Badge>
-                  </span>
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          {project?.engine === 'remotion' ? (
+            <div className="grid min-w-0 content-start gap-2">
+              <Label htmlFor={`${formId}-engine`}>{t('videoStudio.engine', 'Render engine')}</Label>
+              <Select
+                value={draft.engine}
+                disabled={busy}
+                onValueChange={(value) => {
+                  const engine = VideoStudioEngineSchema.safeParse(value)
+                  if (engine.success) {
+                    change('engine', engine.data)
+                  }
+                }}
+              >
+                <SelectTrigger id={`${formId}-engine`} className="min-h-11 w-full @lg:min-h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  <SelectItem value="hyperframes" className="min-h-11 sm:min-h-8">
+                    {t('videoStudio.engineHyperFrames', 'HyperFrames')}
+                  </SelectItem>
+                  <SelectItem value="remotion" disabled className="min-h-11 sm:min-h-8">
+                    <span className="flex items-center gap-2">
+                      <span>{t('videoStudio.engineRemotion', 'Remotion')}</span>
+                      <Badge variant="comingSoon">{t('videoStudio.phaseSix', 'Phase 6')}</Badge>
+                    </span>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
           <div className="grid min-w-0 content-start gap-2">
             <Label htmlFor={`${formId}-fps`}>{t('videoStudio.fps', 'Frame rate (FPS)')}</Label>
             <Select

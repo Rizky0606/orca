@@ -15,6 +15,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { useTranslate } from '@/i18n/use-translate'
 import type { VideoStudioCompositionDriftSummary } from '../../../../shared/video-studio/video-studio-rpc-contract'
 import type { VideoStudioInspectorController } from './video-studio-inspector-types'
+import { VideoStudioStoryboardNarration } from './VideoStudioStoryboardNarration'
+import { VideoStudioVoiceProfile } from './VideoStudioVoiceProfile'
 
 export function VideoStudioStoryboardPanel({
   projectId,
@@ -28,6 +30,7 @@ export function VideoStudioStoryboardPanel({
   const t = useTranslate()
   const docs = inspector.documents
   const frames = docs?.storyboard?.frames ?? []
+  const voiceProfile = docs?.storyboard?.frontmatter.voiceProfile
   const [scriptText, setScriptText] = useState(docs?.scriptMarkdown ?? '')
   const [newTitle, setNewTitle] = useState('')
   const [newDuration, setNewDuration] = useState('4s')
@@ -116,6 +119,17 @@ export function VideoStudioStoryboardPanel({
         </div>
       ) : null}
 
+      {inspector.error ? (
+        <p role="alert" className="text-xs text-destructive">
+          {inspector.error}
+        </p>
+      ) : null}
+      <VideoStudioVoiceProfile
+        key={JSON.stringify(voiceProfile) ?? projectId}
+        profile={voiceProfile}
+        disabled={busy || !docs?.storyboard}
+        onSave={inspector.updateVoiceProfile}
+      />
       <div className="grid min-w-0 gap-2">
         <h4 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
           {t('videoStudio.storyboardFramesHeading', 'STORYBOARD.md frames')}
@@ -223,6 +237,13 @@ export function VideoStudioStoryboardPanel({
                 {frame.voiceover ? (
                   <p className="text-muted-foreground wrap-anywhere">“{frame.voiceover}”</p>
                 ) : null}
+                <VideoStudioStoryboardNarration
+                  key={JSON.stringify([frame.voiceover, frame.voiceoverFile])}
+                  frame={frame}
+                  busy={busy}
+                  patchFrame={inspector.patchFrame}
+                  synthesizeNarration={inspector.synthesizeNarration}
+                />
               </li>
             ))}
           </ul>

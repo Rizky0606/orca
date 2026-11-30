@@ -115,8 +115,8 @@ export function GeneralChatSourcesPanel({
       {sources.length === 0 ? (
         <p className="text-xs text-muted-foreground">
           {t(
-            'generalChat.sources.empty',
-            'Switch to Web Search mode or run a query above to ground answers in cited web sources.'
+            'generalChat.sources.emptyTools',
+            'Search here to collect sources, or choose Web Search from Tools to use them in your next message.'
           )}
         </p>
       ) : (

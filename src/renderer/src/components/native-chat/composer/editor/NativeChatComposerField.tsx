@@ -25,6 +25,7 @@ export type { NativeChatComposerFieldProps } from '../../native-chat-composer-fi
 
 export function NativeChatComposerField({
   dock,
+  tools,
   editSession,
   draftScopeKey,
   positionTarget,
@@ -315,6 +316,7 @@ export function NativeChatComposerField({
               )}
             >
               <NativeChatComposerActions
+                tools={tools}
                 editSession={editSession}
                 attachDisabled={attachDisabled}
                 dictationDisabled={dictationDisabled}

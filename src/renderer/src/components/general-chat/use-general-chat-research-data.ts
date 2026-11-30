@@ -22,6 +22,7 @@ type GeneralChatResearchData = {
   sources: GeneralChatSource[]
   setSources: Dispatch<SetStateAction<GeneralChatSource[]>>
   jobs: DeepResearchJob[]
+  rememberJob: (job: DeepResearchJob) => void
   selectedJob: DeepResearchJob | null
   setSelectedJobId: Dispatch<SetStateAction<string | null>>
   selectedCitations: GeneralChatSource[]
@@ -39,7 +40,21 @@ export function useGeneralChatResearchData({
   const [sources, setSources] = useState<GeneralChatSource[]>([])
   const [jobs, setJobs] = useState<DeepResearchJob[]>([])
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
-  const [selectedCitations, setSelectedCitations] = useState<GeneralChatSource[]>([])
+  const [citationSnapshot, setCitationSnapshot] = useState<{
+    jobId: string
+    sources: GeneralChatSource[]
+  } | null>(null)
+  const rememberJob = useCallback((job: DeepResearchJob) => {
+    setJobs((current) => {
+      const existing = current.find((entry) => entry.id === job.id)
+      if (existing && existing.updatedAt >= job.updatedAt) {
+        return current
+      }
+      return [job, ...current.filter((entry) => entry.id !== job.id)].sort(
+        (a, b) => b.createdAt - a.createdAt
+      )
+    })
+  }, [])
   const refreshSources = useCallback(async () => {
     if (!sessionId) {
       setSources([])
@@ -52,20 +67,16 @@ export function useGeneralChatResearchData({
   }, [sessionId, target])
 
   useEffect(() => {
-    setSelectedCitations([])
     if (!enabled || !sessionId) {
-      setSources([])
-      setJobs([])
-      setSelectedJobId(null)
       return
     }
     let active = true
+    let revision = -1
     void refreshSources()
     void listGeneralChatDeepResearchForTarget(target, sessionId)
       .then((result) => {
-        if (active) {
+        if (active && revision === -1) {
           setJobs(result.jobs)
-          setSelectedJobId((current) => current ?? result.jobs[0]?.id ?? null)
         }
       })
       .catch(() => undefined)
@@ -75,15 +86,11 @@ export function useGeneralChatResearchData({
       { sessionId },
       {
         onEvent: (event) => {
-          if (!active) {
+          if (!active || event.revision <= revision) {
             return
           }
+          revision = event.revision
           setJobs(event.jobs)
-          setSelectedJobId((current) =>
-            current && event.jobs.some((entry) => entry.id === current)
-              ? current
-              : (event.jobs[0]?.id ?? null)
-          )
           void refreshSources()
         }
       }
@@ -109,21 +116,29 @@ export function useGeneralChatResearchData({
 
   useEffect(() => {
     if (!enabled || !selectedJob) {
-      setSelectedCitations([])
       return
     }
     let active = true
     void getGeneralChatDeepResearchForTarget(target, selectedJob.id)
       .then((detail) => {
         if (active) {
-          setSelectedCitations(detail.citations)
+          setCitationSnapshot({ jobId: selectedJob.id, sources: detail.citations })
         }
       })
       .catch(() => undefined)
     return () => {
       active = false
     }
-  }, [enabled, selectedJob, selectedJob?.updatedAt, target])
+  }, [enabled, selectedJob, target])
 
-  return { sources, setSources, jobs, selectedJob, setSelectedJobId, selectedCitations }
+  return {
+    sources,
+    setSources,
+    jobs,
+    rememberJob,
+    selectedJob,
+    setSelectedJobId,
+    selectedCitations:
+      citationSnapshot?.jobId === selectedJob?.id ? (citationSnapshot?.sources ?? []) : []
+  }
 }

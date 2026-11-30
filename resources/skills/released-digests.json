@@ -35,6 +35,13 @@
     "mobile-fit-debug": [
       "84aa7cc18ed03df90f40c3c70650a0ad3df941a5e1f80870bd00cf6b9b7f7eab"
     ],
+    "motion-graphics-3d": [
+      "28077e2d61d09ee5c95147f219042ac0056abe1496249e373d0819474e4801e0",
+      "669488655d376871c6f5a04b2a1218648e3a8b3addce6586eb02bce0f2ce3f59",
+      "a60d9128bdab45501debb1c798c85d9b7717c22babd481456f48d1419adbf6cb",
+      "ac6d1faecd920eb1aeccc8d997465740c60bb9af4c4855ab113175dd15f4aee0",
+      "c59401ec1c6bdc954d8c98e53c264813e852dface1ef82ed5d2255efae6f251c"
+    ],
     "orca-cli": [
       "06b7c1cc62bcae49e9d3ac18384f94cb58040e2fdc9eabb882fb516a119c4494",
       "1c7be78ed388d2c094967a007283ce73e95905a3d48effd858deef112583bab5",

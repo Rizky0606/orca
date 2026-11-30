@@ -27,7 +27,10 @@ export function useVideoStudioInspector(params: {
 }): VideoStudioInspectorController {
   const { target, pairingRevision, projectId } = params
   const t = useTranslate()
-  const [bundle, setBundle] = useState<InspectorBundleSnapshot>(EMPTY_BUNDLE)
+  const [{ bundle, loadedTick }, setBundle] = useState({
+    bundle: EMPTY_BUNDLE,
+    loadedTick: 0
+  })
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [externalChangedPaths, setExternalChangedPaths] = useState<string[]>([])
@@ -37,7 +40,7 @@ export function useVideoStudioInspector(params: {
     let active = true
     void fetchVideoStudioInspectorBundle(target, pairingRevision, projectId).then((next) => {
       if (active) {
-        setBundle(next)
+        setBundle({ bundle: next, loadedTick: reloadTick })
       }
     })
     return () => {
@@ -87,7 +90,7 @@ export function useVideoStudioInspector(params: {
 
   return {
     ...bundle,
-    busyAction,
+    busyAction: busyAction ?? (loadedTick !== reloadTick ? 'reload' : null),
     error,
     externalChangedPaths,
     dismissExternalChanges: () => setExternalChangedPaths([]),

@@ -62,9 +62,15 @@ export function applyPatchStoryboardFrame(
     throw new Error('video_studio_scene_not_found')
   }
   const current = doc.frames[idx]
+  const clearGeneratedNarration =
+    patch.voiceover !== undefined &&
+    patch.voiceover.trim() !== current.voiceover?.trim() &&
+    (patch.voiceoverFile === undefined || patch.voiceoverFile === current.voiceoverFile) &&
+    /^assets\/audio\/generated\/[a-f0-9]{64}\.wav$/.test(current.voiceoverFile ?? '')
   const updated = SceneSpecSchema.parse({
     ...current,
     ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)),
+    ...(clearGeneratedNarration ? { voiceoverFile: '' } : {}),
     sceneId: current.sceneId,
     frameNumber: current.frameNumber
   })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { MotionPresetMetadataSchema, isMotionPresetExecutable } from './motion-registry-contract'
 import {
+  AssetPathMotionSchema,
   dynamicReferenceWarning,
   MasterAssetRecordSchema,
   validateMasterAssetInvariants
@@ -80,6 +81,15 @@ import {
   ValidationReportSchema,
   ValidationStatusSchema
 } from './video-studio-validation-contract'
+
+it('rejects markup embedded in an asset motion path', () => {
+  expect(
+    AssetPathMotionSchema.safeParse({
+      viewBox: [0, 0, 640, 420],
+      paths: { 'chart.line_draw': ['M10 10 L20 20" id="unexpected'] }
+    }).success
+  ).toBe(false)
+})
 
 const validStyleProfile = {
   schemaVersion: 1 as const,

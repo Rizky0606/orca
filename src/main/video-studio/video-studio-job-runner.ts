@@ -102,6 +102,7 @@ export async function runVideoStudioRenderTask(params: {
   renderId: string
   fileName: string
   quality: VideoStudioRenderQuality
+  workerCount?: number
   startSeconds?: number
   endSeconds?: number
   adapter: VideoRenderEngineAdapter
@@ -119,6 +120,7 @@ export async function runVideoStudioRenderTask(params: {
     renderId,
     fileName,
     quality,
+    workerCount,
     startSeconds,
     endSeconds,
     adapter,
@@ -133,7 +135,7 @@ export async function runVideoStudioRenderTask(params: {
   try {
     const record = await adapter.renderProject(
       projectDir,
-      { renderId, fileName, quality, project, startSeconds, endSeconds },
+      { renderId, fileName, quality, project, workerCount, startSeconds, endSeconds },
       engineDeps,
       (update) => {
         if (!isCurrent()) {
@@ -153,7 +155,9 @@ export async function runVideoStudioRenderTask(params: {
       },
       abortController.signal
     )
-    await catalog.appendRender(project.id, record).catch(() => {})
+    abortController.signal.throwIfAborted()
+    entry.abortController = undefined
+    await catalog.appendRender(project.id, record)
     if (isCurrent()) {
       entry.snapshot = {
         ...entry.snapshot,
@@ -162,7 +166,6 @@ export async function runVideoStudioRenderTask(params: {
         completedAt: Date.now(),
         record
       }
-      entry.abortController = undefined
       onUpdate()
     }
   } catch (error) {

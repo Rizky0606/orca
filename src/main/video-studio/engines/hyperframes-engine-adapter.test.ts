@@ -28,7 +28,10 @@ const project: VideoStudioProject = {
   updatedAt: 1000
 }
 
-function makeDeps(overrides: Partial<VideoEngineProcessDeps> = {}): VideoEngineProcessDeps {
+function makeDeps(
+  overrides: Partial<VideoEngineProcessDeps> = {},
+  version = '0.9.94'
+): VideoEngineProcessDeps {
   return {
     hydrateShellPath: vi.fn().mockResolvedValue(undefined),
     resolveCommand: vi.fn().mockImplementation(async (cmd) => {
@@ -44,19 +47,28 @@ function makeDeps(overrides: Partial<VideoEngineProcessDeps> = {}): VideoEngineP
       return null
     }),
     allocateLoopbackPort: vi.fn().mockResolvedValue(43123),
-    runProcess: vi.fn().mockImplementation(async ({ program, args }) => {
-      if (program.endsWith('node') && args[0] === '-v') {
-        return { code: 0, signal: null, stdout: 'v22.12.0\n', stderr: '', timedOut: false }
-      }
-      return { code: 0, signal: null, stdout: '', stderr: '', timedOut: false }
-    }),
     runProcessStreaming: vi
       .fn()
       .mockResolvedValue({ code: 0, signal: null, stdout: '', stderr: '', timedOut: false }),
     spawnPreviewStream: vi.fn(),
     statFile: vi.fn().mockResolvedValue({ size: 2048 }),
     removeFile: vi.fn().mockResolvedValue(undefined),
-    ...overrides
+    ...overrides,
+    async runProcess(request) {
+      if (request.args[0] === '--version') {
+        return { code: 0, signal: null, stdout: version, stderr: '', timedOut: false }
+      }
+      const output = await overrides.runProcess?.(request)
+      return (
+        output ?? {
+          code: 0,
+          signal: null,
+          stdout: request.args[0] === '-v' ? 'v22.12.0\n' : '',
+          stderr: '',
+          timedOut: false
+        }
+      )
+    }
   }
 }
 
@@ -176,6 +188,7 @@ describe('HyperFramesEngineAdapter', () => {
     })
     const unverifiedStatus = await adapter.probeEnvironment(unverifiedDeps)
     expect(unverifiedStatus.versionCompatibility).toBe('unverified')
+    expect(unverifiedStatus.available).toBe(false)
     expect(unverifiedStatus.version).toBe('0.9.95')
     expect(unverifiedStatus.summary.toLowerCase()).toContain('unverified')
 
@@ -208,6 +221,20 @@ describe('HyperFramesEngineAdapter', () => {
     expect(actualStatus.versionCompatibility).toBe('exact')
     expect(actualStatus.missingTools).toContain('ffmpeg')
     expect(actualStatus.missingDetails).toContain('ffprobe')
+  })
+
+  it('rejects check, preview, and render with an unverified executable', async () => {
+    const deps = makeDeps({}, '0.9.95')
+    const request = { project, quality: 'draft' as const, renderId: 'test', fileName: 'test.mp4' }
+    await expect(adapter.checkProject('.', deps)).rejects.toThrow(
+      'video_studio_hyperframes_version_unverified'
+    )
+    await expect(adapter.startPreview('.', deps, () => {})).rejects.toThrow(
+      'video_studio_hyperframes_version_unverified'
+    )
+    await expect(adapter.renderProject('.', request, deps, () => {})).rejects.toThrow(
+      'video_studio_hyperframes_version_unverified'
+    )
   })
 
   it('invokes check --json or lint --json, attaches inputFingerprint, and parses findings', async () => {

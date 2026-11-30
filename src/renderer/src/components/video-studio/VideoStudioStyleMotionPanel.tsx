@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/select'
 import { useTranslate } from '@/i18n/use-translate'
 import type { StyleProfile } from '../../../../shared/video-studio/video-studio-style-contract'
+import { VideoStudioMotionPackageImport } from './VideoStudioMotionPackageImport'
 import { VideoStudioMotionPresetsSection } from './VideoStudioMotionPresetsSection'
 import { VideoStudioStyleTokenForm } from './VideoStudioStyleTokenForm'
 import type { VideoStudioInspectorController } from './video-studio-inspector-types'
@@ -210,6 +211,16 @@ export function VideoStudioStyleMotionPanel({
       />
 
       <VideoStudioMotionPresetsSection presets={inspector.motionPresets} />
+      <VideoStudioMotionPackageImport
+        key={projectId}
+        importPackage={inspector.importMotionPackage}
+        fetchPreview={inspector.fetchMotionPackagePreview}
+        onImported={inspector.reloadAll}
+        selectedPreset={inspector.documents?.briefFrontmatter.openmotion_preset}
+        updateBrief={inspector.updateBrief}
+        disabled={busy}
+        inspectorError={inspector.error}
+      />
     </section>
   )
 }

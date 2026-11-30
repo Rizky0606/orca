@@ -83,9 +83,9 @@ export const BUILTIN_MOTION_PRESETS: readonly MotionPresetMetadata[] = [
       scale: { type: 'number', default: 1.15, min: 1, max: 3 }
     },
     dependencies: [],
-    executionKind: 'knowledge-only',
+    executionKind: 'executable',
     implementations: {
-      hyperframes: { status: 'knowledge-only' },
+      hyperframes: { status: 'executable', adapterType: 'storyboard-gsap' },
       remotion: { status: 'planned' }
     }
   },
@@ -99,9 +99,9 @@ export const BUILTIN_MOTION_PRESETS: readonly MotionPresetMetadata[] = [
       offsetY: { type: 'number', default: 0, min: -1080, max: 1080 }
     },
     dependencies: [],
-    executionKind: 'knowledge-only',
+    executionKind: 'executable',
     implementations: {
-      hyperframes: { status: 'knowledge-only' },
+      hyperframes: { status: 'executable', adapterType: 'storyboard-gsap' },
       remotion: { status: 'planned' }
     }
   },
@@ -115,9 +115,9 @@ export const BUILTIN_MOTION_PRESETS: readonly MotionPresetMetadata[] = [
       to: { type: 'number', default: 100 }
     },
     dependencies: [],
-    executionKind: 'knowledge-only',
+    executionKind: 'executable',
     implementations: {
-      hyperframes: { status: 'knowledge-only' },
+      hyperframes: { status: 'executable', adapterType: 'storyboard-gsap' },
       remotion: { status: 'planned' }
     }
   },
@@ -158,9 +158,9 @@ export const BUILTIN_MOTION_PRESETS: readonly MotionPresetMetadata[] = [
     category: 'diagram',
     parameters: {},
     dependencies: [],
-    executionKind: 'knowledge-only',
+    executionKind: 'executable',
     implementations: {
-      hyperframes: { status: 'knowledge-only' },
+      hyperframes: { status: 'executable', adapterType: 'storyboard-gsap' },
       remotion: { status: 'planned' }
     }
   },
@@ -171,9 +171,9 @@ export const BUILTIN_MOTION_PRESETS: readonly MotionPresetMetadata[] = [
     category: 'chart',
     parameters: {},
     dependencies: [],
-    executionKind: 'knowledge-only',
+    executionKind: 'executable',
     implementations: {
-      hyperframes: { status: 'knowledge-only' },
+      hyperframes: { status: 'executable', adapterType: 'storyboard-gsap' },
       remotion: { status: 'planned' }
     }
   }

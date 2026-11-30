@@ -1,6 +1,8 @@
+import { rm } from 'node:fs/promises'
 import { AcpRpcError } from '../transport/acp-errors'
 import type { AcpStructuredConnection } from '../process/acp-structured-connection'
 import { GROK_TEXT_TASK_ENV } from '../../grok/grok-text-task'
+import { removeAntigravitySignInSessionFiles } from '../../antigravity/antigravity-sign-in-session-files'
 import { waitForPromiseWithSignal } from '../../../shared/concurrency/abort-signal-reason'
 import type { AcpStructuredSessionAdapterDeps } from '../session/acp-structured-session-adapter-deps'
 import { STRUCTURED_CHILD_ENV_TO_DELETE } from '../../runtime/agent-session/environment/structured-session-child-env'
@@ -88,6 +90,25 @@ export function cleanupGrokTextTaskSession(
     () => server.requestSessionFreeExtension('_x.ai/session/delete', { sessionId, cwd }, 2_000),
     logger
   )
+}
+
+export async function disposeAcpTextTaskFiles(
+  {
+    agent,
+    home,
+    sessionId,
+    cwd
+  }: { agent: AcpLaunchSpec['agent']; home: string; sessionId: string; cwd: string },
+  logger: AcpStructuredSessionAdapterDeps['logger']
+): Promise<void> {
+  try {
+    if (agent === 'antigravity') {
+      await removeAntigravitySignInSessionFiles(home, sessionId, cwd)
+    }
+    await rm(cwd, { recursive: true, force: true })
+  } catch (error) {
+    logger?.warn('Text task files could not be removed', { scope: 'acp-text-task', error })
+  }
 }
 
 export function rejectAcpTextTaskWork(failed: AbortController): never {

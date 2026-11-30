@@ -1,6 +1,7 @@
 import { watch, type FSWatcher } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
+import { VIDEO_STUDIO_PRODUCTION_PLAN_FILE } from '../../shared/video-studio/video-studio-production-plan'
 import {
   assertSafeRelativePath,
   canonicalRealpath,
@@ -28,6 +29,7 @@ export const TRACKED_WATCHER_DOCUMENT_PATHS = [
   'styles/style-profile.json',
   'assets/asset-registry.json',
   'index.html',
+  VIDEO_STUDIO_PRODUCTION_PLAN_FILE,
   'hyperframes.json'
 ] as const
 
