@@ -13,6 +13,7 @@ import { inspectMotion3dResearchDraft } from './generation/motion3d-research-dra
 import { getBuiltinStylePreset } from './style/builtin-style-presets'
 import type { VideoStudioStyleStore } from './style/video-studio-style-store'
 import { inspectVideoStudioCompositionState } from './video-studio-composition-paths'
+import { motion3dModelIdsFromHost } from './generation/motion3d-plan'
 import type { VideoStudioFileWatcher } from './video-studio-file-watcher'
 import type { ActiveJobEntry } from './video-studio-job-state'
 import { canonicalRealpath, isWithinCanonicalRoot } from './video-studio-path-containment'
@@ -214,6 +215,9 @@ export async function refreshVideoStudioCompositionState(params: {
     } else if (draft) {
       detailed.state.canGenerate3dFromDraft = true
     }
+  }
+  if (project?.engine === 'hyperframes') {
+    detailed.state.generationModels = motion3dModelIdsFromHost()
   }
   return detailed.state
 }

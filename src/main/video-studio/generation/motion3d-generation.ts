@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { readFetchResponseBytesWithinLimit } from '../../../shared/network/fetch-response-body'
 import type { VideoStudioProject } from '../../../shared/video-studio/video-studio-project'
+import type { VideoStudioGeneration } from '../../../shared/video-studio/video-studio-generation-contract'
 import { getMainHttpClient } from '../../network/http-client'
 import type {
   VideoEngineProcessDeps,
@@ -15,6 +16,7 @@ import { probeStoryboardAudioDuration } from '../video-studio-storyboard-narrati
 import type { VideoStudioTransactionCoordinator } from '../video-studio-transactions'
 import type { VideoStudioTrustStore } from '../video-studio-trust-store'
 import type { Motion3dShot } from './motion3d-composition'
+import { researchMotion3dIdea, writeMotion3dResearch } from './motion3d-idea-research'
 import { motion3dModelFromHost, requestMotion3dPlan, type Motion3dPlan } from './motion3d-plan'
 import { writeMotion3dProductionComposition } from './motion3d-production-composition'
 import {
@@ -26,6 +28,7 @@ import {
 import { inspectMotion3dResearchDraft } from './motion3d-research-draft'
 
 export type Motion3dGenerationStage =
+  | 'generate_research'
   | 'generate_idea'
   | 'generate_narration'
   | 'generate_composition'
@@ -155,6 +158,7 @@ export async function prepareMotion3dProject(params: {
   locks: VideoStudioLockCoordinator
   tx: VideoStudioTransactionCoordinator
   signal: AbortSignal
+  generation?: VideoStudioGeneration
   stage: (step: Motion3dGenerationStage) => void
 }) {
   const { projectDir, adapter, deps, trustStore, locks, tx, signal, stage } = params
@@ -165,7 +169,10 @@ export async function prepareMotion3dProject(params: {
   if (!empty && !research) {
     throw new Error('video_studio_auto_3d_existing_files')
   }
-  const model = motion3dModelFromHost()
+  if (!empty && params.generation?.idea) {
+    throw new Error('video_studio_auto_3d_existing_files')
+  }
+  const model = motion3dModelFromHost(params.generation?.modelId)
   await deps.hydrateShellPath(false)
   const voice = await deps.resolveCommand('edge-tts')
   const ffmpeg = await deps.resolveCommand('ffmpeg')
@@ -175,8 +182,17 @@ export async function prepareMotion3dProject(params: {
   await mkdir(dirname(projectDir), { recursive: true })
   const staged = await mkdtemp(join(dirname(projectDir), '.motion3d-'))
   try {
+    const idea = params.generation?.idea
+    const newResearch = idea
+      ? await researchMotion3dIdea(params.project.id, idea, model, signal)
+      : undefined
     stage('generate_idea')
-    const plan = await requestMotion3dPlan(model, params.project, signal, research?.context)
+    const plan = await requestMotion3dPlan(
+      model,
+      params.project,
+      signal,
+      newResearch ?? research?.context
+    )
     stage('generate_narration')
     await mkdir(join(staged, 'assets', 'audio'), { recursive: true })
     const shots = await generateNarration({
@@ -207,8 +223,11 @@ export async function prepareMotion3dProject(params: {
       ? stageMotion3dResearchDraft(staged, research)
       : writeFile(
           join(staged, 'BRIEF.md'),
-          `# ${plan.title}\n\n${plan.idea}\n\nModel: ${model.id}\n`
+          `# ${plan.title}\n\n${newResearch?.brief ?? plan.idea}\n\nModel: ${model.id}\n`
         ))
+    if (newResearch) {
+      await writeMotion3dResearch(staged, newResearch)
+    }
     await writeMotionRuntime(staged, signal).catch((error: unknown) => {
       throw new Error('video_studio_auto_3d_asset_failed', { cause: error })
     })

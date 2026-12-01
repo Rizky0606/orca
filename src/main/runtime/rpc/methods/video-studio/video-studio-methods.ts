@@ -184,11 +184,11 @@ export const VIDEO_STUDIO_METHODS = [
     name: VIDEO_STUDIO_START_RENDER_METHOD,
     permission: 'workspace',
     params: VideoStudioStartRenderParams,
-    handler: ({ projectId, quality, generate3d, startSeconds, endSeconds }, context) =>
+    handler: ({ projectId, quality, ...options }, context) =>
       runVideoStudioRpc(context, async () => {
         const { project, manager } = await requireProject(context, projectId)
         return {
-          job: await manager.startRender(project, quality, { generate3d, startSeconds, endSeconds })
+          job: await manager.startRender(project, quality, options)
         }
       })
   }),

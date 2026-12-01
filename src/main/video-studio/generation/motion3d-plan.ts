@@ -18,6 +18,9 @@ export const MOTION_3D_VISUALS = [
 ] as const
 export type Motion3dVisual = (typeof MOTION_3D_VISUALS)[number]
 
+const CameraMove = z.enum(['orbit', 'push-in', 'hold'])
+export type Motion3dCameraMove = z.infer<typeof CameraMove>
+
 const Motion3dPlanSchema = z.strictObject({
   title: z.string().trim().min(1).max(90),
   idea: z.string().trim().min(1).max(400),
@@ -27,7 +30,9 @@ const Motion3dPlanSchema = z.strictObject({
       z.strictObject({
         heading: z.string().trim().min(1).max(68),
         narration: z.string().trim().min(1).max(250),
-        visual: z.enum(MOTION_3D_VISUALS)
+        visual: z.enum(MOTION_3D_VISUALS),
+        cameraMove: CameraMove.optional(),
+        transitionIn: z.enum(['cut', 'fade']).optional()
       })
     )
     .min(3)
@@ -44,12 +49,26 @@ export function parseMotion3dPlan(text: string): Motion3dPlan {
   }
 }
 
-export function motion3dModelFromHost(): RepairModel {
+export function motion3dModelIdsFromHost(): string[] {
+  const configured = [
+    process.env.ORCA_VIDEO_STUDIO_CHAT_MODEL ?? 'gpt-6-luna',
+    ...(process.env.ORCA_VIDEO_STUDIO_CHAT_MODELS ?? '').split(',')
+  ]
+  return [
+    ...new Set(configured.map((id) => id.trim()).filter((id) => id && id.length <= 256))
+  ].slice(0, 24)
+}
+
+export function motion3dModelFromHost(modelId?: string): RepairModel {
   const endpoint =
     process.env.ORCA_VIDEO_STUDIO_CHAT_ENDPOINT ?? 'https://api.zrouter.dev/v1/chat/completions'
   const apiKeyEnv = process.env.ORCA_VIDEO_STUDIO_CHAT_KEY_ENV ?? 'ZROUTER_API_KEY'
+  const availableModels = motion3dModelIdsFromHost()
+  if (modelId && !availableModels.includes(modelId)) {
+    throw new Error('video_studio_auto_3d_model_unavailable')
+  }
   const result = RepairModelSchema.safeParse({
-    id: process.env.ORCA_VIDEO_STUDIO_CHAT_MODEL ?? 'gpt-6-luna',
+    id: modelId ?? availableModels[0],
     endpoint,
     apiKeyEnv,
     inputUsdPerMillion: 0,
@@ -71,7 +90,9 @@ export async function requestMotion3dPlan(
     'Create a short, factually grounded educational video with an idea, hook, explanation, and take-away.',
     'Return only JSON with title (<=90 chars), idea (<=400 chars), language ("id" or "en"), and shots.',
     'Use the language of the brief. Use consistent language for headings and narration.',
-    'Each of 3–5 shots must have heading (<=68 chars), narration (<=250 chars), and visual.',
+    'Each of 3–5 shots must have heading (<=68 chars), narration (<=250 chars), visual, cameraMove, and transitionIn.',
+    'Use cameraMove orbit to show depth, push-in to focus attention, or hold when the object supplies the motion.',
+    'Use transitionIn cut for continuous ideas and fade when introducing a distinct beat.',
     'Use concise natural narration. Aim for the requested duration and prefer one or two sentences per shot.',
     'Choose plug (unplug from wall), tv (standby indicator), iron (heat fading), fridge (keep connected),',
     'orbit (moving bodies), bars (comparison), or layers (stack of moving components).',
@@ -85,7 +106,7 @@ export async function requestMotion3dPlan(
         ]
       : []),
     JSON.stringify({
-      topic: project.title.slice(0, 180),
+      topic: (research?.brief.trim() || project.title).replace(/\s+/g, ' ').slice(0, 180),
       brief: (research?.brief.trim() || project.prompt).slice(0, research ? 8000 : 1500),
       seconds: Math.min(90, Math.max(15, project.durationSeconds)),
       ...(research

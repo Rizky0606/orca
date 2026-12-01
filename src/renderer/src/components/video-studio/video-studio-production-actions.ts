@@ -17,6 +17,7 @@ import type {
   VideoStudioEngineStatus,
   VideoStudioPreviewState,
   VideoStudioRenderJobSnapshot,
+  VideoStudioRenderOptions,
   VideoStudioStartRenderParams
 } from '../../../../shared/video-studio/video-studio-rpc-contract'
 import type { ValidationStatus } from '../../../../shared/video-studio/video-studio-validation-contract'
@@ -58,7 +59,7 @@ export type VideoStudioProductionController = {
   stopPreview: () => void
   startRender: (
     quality: VideoStudioStartRenderParams['quality'],
-    options?: Pick<VideoStudioStartRenderParams, 'startSeconds' | 'endSeconds' | 'generate3d'>
+    options?: VideoStudioRenderOptions
   ) => void
   cancelRender: () => void
   selectRender: (renderId: string) => void

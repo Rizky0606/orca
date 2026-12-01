@@ -27,6 +27,8 @@ function renderJobLabel(t: Translate, job: VideoStudioRenderJobSnapshot): string
       break
   }
   switch (job.stageLabel) {
+    case 'generate_research':
+      return t('videoStudio.generatingVideoResearch', 'Researching the video idea')
     case 'generate_idea':
       return t('videoStudio.generateIdea', 'Planning the video…')
     case 'generate_narration':
@@ -50,6 +52,16 @@ function renderJobLabel(t: Translate, job: VideoStudioRenderJobSnapshot): string
 
 function renderErrorMessage(t: Translate, error: string): string {
   switch (error) {
+    case 'video_studio_auto_3d_model_unavailable':
+      return t(
+        'videoStudio.generationModelUnavailable',
+        'The selected model is unavailable on the project host.'
+      )
+    case 'video_studio_auto_3d_research_failed':
+      return t(
+        'videoStudio.generationResearchFailed',
+        'Orca could not find usable sources for the video.'
+      )
     case 'video_studio_auto_3d_model_missing':
       return t(
         'videoStudio.generate3dModelMissing',

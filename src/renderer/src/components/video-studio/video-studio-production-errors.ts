@@ -3,6 +3,16 @@ import { RuntimeRpcCallError } from '@/runtime/rpc/calls/runtime-rpc-result'
 
 export function mapAuto3dError(t: Translate, code: string | undefined): string | undefined {
   switch (code) {
+    case 'video_studio_auto_3d_model_unavailable':
+      return t(
+        'videoStudio.generationModelUnavailable',
+        'That model is unavailable on the project host. Select a configured model and retry.'
+      )
+    case 'video_studio_auto_3d_research_failed':
+      return t(
+        'videoStudio.generationResearchFailed',
+        'Orca could not find usable sources. Try a different topic or check web search settings on the host.'
+      )
     case 'video_studio_auto_3d_model_missing':
       return t(
         'videoStudio.generate3dModelMissing',

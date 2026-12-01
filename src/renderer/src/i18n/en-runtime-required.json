@@ -4006,6 +4006,9 @@
       "updateServerUnreachable": "Couldn't reach the update server. Try again in a few minutes."
     }
   },
+  "videoStudio": {
+    "generationResearchFailed": "Orca could not find usable sources. Try a different topic or check web search settings on the host."
+  },
   "workspace": {
     "links": {
       "linkedCount_one": "{{count}} linked",

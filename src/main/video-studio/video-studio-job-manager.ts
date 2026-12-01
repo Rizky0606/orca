@@ -233,7 +233,7 @@ export class VideoStudioJobManager {
   async startRender(
     project: VideoStudioProject,
     quality: VideoStudioRenderQuality,
-    options?: { startSeconds?: number; endSeconds?: number; generate3d?: boolean }
+    options?: Parameters<typeof startVerifiedProjectRender>[0]['options']
   ): Promise<VideoStudioRenderJobSnapshot> {
     const projectDir = await this.ensureScaffoldReady(project, true, !options?.generate3d)
     return startVerifiedProjectRender({

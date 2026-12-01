@@ -31,7 +31,7 @@ export async function writeMotion3dProductionComposition(params: {
   const source = buildMotion3dComposition(project, routed, language, params.preset)
   const { width, height, fps, scenes } = source.productionPlan
 
-  for (const { renderedVisualFile, durationFrames } of scenes) {
+  for (const [index, { renderedVisualFile, durationFrames }] of scenes.entries()) {
     if (renderedVisualFile) {
       await renderRemotionScene({
         outputDir: join(staged, dirname(renderedVisualFile)),
@@ -40,6 +40,7 @@ export async function writeMotion3dProductionComposition(params: {
         height,
         fps,
         durationFrames,
+        cameraMove: shots[index].cameraMove,
         deps,
         signal
       })
@@ -71,6 +72,8 @@ export async function writeMotion3dProductionComposition(params: {
           duration: scenes[i].durationFrames / fps,
           status: 'animated',
           engine: scenes[i].engine,
+          camera: shot.cameraMove,
+          transitionIn: shot.transitionIn,
           src: scenes[i].compositionFile,
           voiceover: shot.narration,
           voiceoverFile: scenes[i].narrationFile,

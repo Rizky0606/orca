@@ -1,15 +1,19 @@
+import type { Motion3dCameraMove } from '../generation/motion3d-plan'
+
 export const REMOTION_SCENE_ID = 'OrcaComparison'
 
 export function buildRemotionSceneComposition({
   width,
   height,
   fps,
-  durationFrames
+  durationFrames,
+  cameraMove
 }: {
   width: number
   height: number
   fps: number
   durationFrames: number
+  cameraMove?: Motion3dCameraMove
 }): string {
   const landscape = width > height
   const chart = landscape
@@ -28,8 +32,8 @@ function Comparison() {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
   const progress = durationInFrames === 1 ? 1 : frame / (durationInFrames - 1);
-  const scale = 0.92 + 0.16 * progress;
-  const angle = -10 + 20 * progress;
+  const scale = ${cameraMove === 'hold' || cameraMove === 'orbit' ? '1' : '0.92 + 0.16 * progress'};
+  const angle = ${cameraMove === 'hold' || cameraMove === 'push-in' ? '0' : '-10 + 20 * progress'};
   return (
     <AbsoluteFill style={{background: 'radial-gradient(ellipse at 51% 45%, #214c57 2%, #152c43 58%, #101c34 100%)'}}>
       <div style={{ ...${JSON.stringify(chart)}, position: 'absolute', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', transform: 'perspective(1100px) rotateY(' + angle + 'deg) scale(' + scale + ')' }}>

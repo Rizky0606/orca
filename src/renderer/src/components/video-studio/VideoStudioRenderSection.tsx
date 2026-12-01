@@ -21,6 +21,7 @@ import type { VideoStudioRenderJobSnapshot } from '../../../../shared/video-stud
 import type { VideoStudioProductionController } from './use-video-studio-production'
 import { mapAuto3dError } from './video-studio-production-errors'
 import { VideoStudioRenderReview } from './VideoStudioRenderReview'
+import { VideoStudioGenerationForm } from './VideoStudioGenerationForm'
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) {
@@ -40,6 +41,10 @@ function formatJobStage(
   switch (job.stageLabel) {
     case undefined:
       return job.status
+    case 'generate_research':
+      return isRunning
+        ? t('videoStudio.generatingVideoResearch', 'Researching the video idea')
+        : job.status
     case 'generate_idea':
       return isRunning
         ? t('videoStudio.generating3dIdea', 'Writing the idea and script')
@@ -83,6 +88,7 @@ export function VideoStudioRenderSection({
   const fromResearch = production.composition?.canGenerate3dFromResearch === true
   const fromDraft = production.composition?.canGenerate3dFromDraft === true
   const canGenerate3d = isEmptyProject || fromResearch || fromDraft
+  const generationModels = production.composition?.generationModels
   const isRunning =
     job?.status === 'queued' || job?.status === 'checking' || job?.status === 'rendering'
   const canRender =
@@ -96,7 +102,19 @@ export function VideoStudioRenderSection({
 
   return (
     <div className="grid min-w-0 gap-4 border-t border-border pt-4">
-      <div className="flex flex-wrap items-end gap-3">
+      {canGenerate3d && generationModels ? (
+        <VideoStudioGenerationForm
+          key={project.id}
+          models={generationModels}
+          editableIdea={isEmptyProject}
+          initialIdea={project.prompt.trim() || project.title}
+          disabled={!engineReady || isRunning || production.busyAction !== null}
+          onGenerate={(generation) =>
+            production.startRender('looks', { generate3d: true, generation })
+          }
+        />
+      ) : null}
+      <div className="flex flex-wrap items-end gap-3 empty:hidden">
         {!canGenerate3d ? (
           <div className="grid min-w-36 gap-1.5">
             <Label htmlFor="vs-render-quality">{t('videoStudio.renderQuality', 'Quality')}</Label>
@@ -138,7 +156,7 @@ export function VideoStudioRenderSection({
             <Square aria-hidden="true" className="size-4" />
             {t('videoStudio.cancelRender', 'Cancel')}
           </Button>
-        ) : canGenerate3d ? (
+        ) : canGenerate3d && !generationModels ? (
           <Button
             type="button"
             aria-describedby="vs-generate-3d-description"
@@ -149,7 +167,7 @@ export function VideoStudioRenderSection({
             <Box aria-hidden="true" className="size-4" />
             {t('videoStudio.generate3dVideo', 'Generate 3D video')}
           </Button>
-        ) : (
+        ) : !canGenerate3d ? (
           <Button
             type="button"
             disabled={!canRender}
@@ -159,10 +177,10 @@ export function VideoStudioRenderSection({
             <Film aria-hidden="true" className="size-4" />
             {t('videoStudio.renderMp4', 'Render MP4')}
           </Button>
-        )}
+        ) : null}
       </div>
 
-      {canGenerate3d ? (
+      {canGenerate3d && (!isEmptyProject || !generationModels) ? (
         <p id="vs-generate-3d-description" className="text-xs text-muted-foreground">
           {fromResearch
             ? t(
@@ -179,7 +197,7 @@ export function VideoStudioRenderSection({
                   'Create an idea, script, narration, and 3D MP4 in an empty project. The host sends your prompt or title to the configured text model and narration text to Edge TTS.'
                 )}
         </p>
-      ) : !production.checkResult ? (
+      ) : !canGenerate3d && !production.checkResult ? (
         <p className="text-xs text-muted-foreground">
           {t(
             'videoStudio.validationRequiredError',

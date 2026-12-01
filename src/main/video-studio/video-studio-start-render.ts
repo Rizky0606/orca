@@ -3,7 +3,10 @@ import type {
   VideoStudioProject,
   VideoStudioRenderQuality
 } from '../../shared/video-studio/video-studio-project'
-import type { VideoStudioRenderJobSnapshot } from '../../shared/video-studio/video-studio-rpc-contract'
+import type {
+  VideoStudioRenderJobSnapshot,
+  VideoStudioRenderOptions
+} from '../../shared/video-studio/video-studio-rpc-contract'
 import type { VideoEngineCheckResult } from '../../shared/video-studio/video-studio-validation-contract'
 import type {
   VideoEngineProcessDeps,
@@ -25,7 +28,7 @@ export async function startVerifiedProjectRender(params: {
   project: VideoStudioProject
   projectDir: string
   quality: VideoStudioRenderQuality
-  options?: { startSeconds?: number; endSeconds?: number; generate3d?: boolean }
+  options?: VideoStudioRenderOptions
   adapter: VideoRenderEngineAdapter
   engineDeps: VideoEngineProcessDeps
   services: Pick<VideoStudioHostServices, 'trustStore' | 'locks' | 'tx'>
@@ -59,7 +62,9 @@ export async function startVerifiedProjectRender(params: {
       engine: project.engine,
       quality,
       status: 'rendering',
-      ...(generate3d ? { stageLabel: 'generate_idea' } : { progressPercent: 0 }),
+      ...(generate3d
+        ? { stageLabel: options.generation?.idea ? 'generate_research' : 'generate_idea' }
+        : { progressPercent: 0 }),
       checkResult: lastCheck,
       logLines: [],
       startedAt: Date.now()
@@ -134,6 +139,7 @@ export async function startVerifiedProjectRender(params: {
       locks,
       tx,
       signal: abortController.signal,
+      generation: options.generation,
       stage: (stageLabel) => {
         if (!abortController.signal.aborted) {
           entry.snapshot = { ...entry.snapshot, stageLabel }

@@ -1,7 +1,12 @@
 import type { Motion3dOpenMotionPreset } from './motion3d-openmotion-preset'
-import type { Motion3dVisual } from './motion3d-plan'
+import type { Motion3dCameraMove, Motion3dVisual } from './motion3d-plan'
 
-export type Motion3dTimedVisual = { visual: Motion3dVisual | null; start: number; duration: number }
+export type Motion3dTimedVisual = {
+  visual: Motion3dVisual | null
+  start: number
+  duration: number
+  cameraMove?: Motion3dCameraMove
+}
 
 export function buildMotion3dStage(
   shots: readonly Motion3dTimedVisual[],
@@ -265,14 +270,14 @@ const visuals = {
 
 const { cameraSweepDegrees, motionSpeed = 1 } = ${JSON.stringify({ cameraSweepDegrees, motionSpeed })}
 const views = new Map()
-const shots = ${JSON.stringify(shots)}.map(({ visual: visualId, start, duration }) => {
+const shots = ${JSON.stringify(shots)}.map(({ visual: visualId, start, duration, cameraMove }) => {
   if (visualId === null) return { start, duration, view: null }
   if (!views.has(visualId)) {
     const visual = visuals[visualId]
     const model = group(scene)
     views.set(visualId, { ...visual, model, update: visual.build(model) })
   }
-  return { start, duration, view: views.get(visualId) }
+  return { start, duration, cameraMove, view: views.get(visualId) }
 })
 
 let lastTimestamp = -1
@@ -288,11 +293,13 @@ export function renderAt(timestamp) {
   for (const view of views.values()) view.model.visible = view === active
   active.update(progress, seconds * motionSpeed)
   const [from, to] = active.angles
+  const cameraProgress = !shot.cameraMove || shot.cameraMove === 'orbit' ? progress : 0.5
   const angle = cameraSweepDegrees === undefined
-    ? THREE.MathUtils.lerp(from, to, progress)
-    : (from + to) / 2 + Math.sign(to - from) * THREE.MathUtils.degToRad(cameraSweepDegrees) * (progress - 0.5)
-  const arc = Math.sin(progress * Math.PI)
-  const radius = Math.max(7.9, 7.9 * canvas.height / canvas.width) - 0.3 * arc
+    ? THREE.MathUtils.lerp(from, to, cameraProgress)
+    : (from + to) / 2 + Math.sign(to - from) * THREE.MathUtils.degToRad(cameraSweepDegrees) * (cameraProgress - 0.5)
+  const arc = shot.cameraMove === 'hold' ? 0 : Math.sin(progress * Math.PI)
+  const dolly = shot.cameraMove === 'push-in' ? 0.7 * (1 - progress) : -0.3 * arc
+  const radius = Math.max(7.9, 7.9 * canvas.height / canvas.width) + dolly
   camera.position.set(radius * Math.sin(angle), 3.1 + 0.24 * arc, radius * Math.cos(angle))
   camera.lookAt(0, active.target, 0)
   renderer.render(scene, camera)

@@ -10,13 +10,10 @@ import {
 import { escapeHtml } from '../video-studio-document-seeds'
 import { MAIN_COMPOSITION_ID } from '../video-studio-html-templates'
 import type { Motion3dOpenMotionPreset } from './motion3d-openmotion-preset'
-import { MOTION_3D_VISUALS, type Motion3dVisual } from './motion3d-plan'
+import { MOTION_3D_VISUALS, type Motion3dPlan } from './motion3d-plan'
 import { buildMotion3dStage, type Motion3dTimedVisual } from './motion3d-stage'
 
-export type Motion3dShot = {
-  heading: string
-  narration: string
-  visual: Motion3dVisual
+export type Motion3dShot = Motion3dPlan['shots'][number] & {
   durationSeconds: number
   audioSeconds: number
   audioExtension?: 'wav' | 'mp3'
@@ -108,6 +105,7 @@ const stageStyle = `
     }
     #motion-stage { position: absolute; left: 9%; top: 28%; width: 82%; height: 52%; display: block; }
     .motion-rendered-visual { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+    #motion-fade { position: absolute; inset: 0; pointer-events: none; background: #101c34; opacity: 0; }
     .motion-scene, .motion-scene-content { position: absolute; inset: 0; }
     .motion-heading { position: absolute; inset-inline: 10%; top: 10%; }
     .motion-heading::before {
@@ -172,6 +170,7 @@ export function buildMotion3dComposition(
   const renderedVisuals: string[] = []
   const tracks: string[] = []
   const timedVisuals: Motion3dTimedVisual[] = []
+  const fades: { start: number; end: number }[] = []
   const scenes = shots.map((shot, index) => {
     const {
       sceneId: id,
@@ -193,7 +192,15 @@ export function buildMotion3dComposition(
       throw new Error('video_studio_motion3d_shot_invalid')
     }
     const audioDuration = Math.min(slot, shot.audioSeconds)
-    timedVisuals.push({ visual: renderedVisualFile ? null : shot.visual, start, duration: slot })
+    timedVisuals.push({
+      visual: renderedVisualFile ? null : shot.visual,
+      start,
+      duration: slot,
+      cameraMove: shot.cameraMove
+    })
+    if (shot.transitionIn === 'fade') {
+      fades.push({ start, end: start + Math.min(0.28, slot / 4) })
+    }
     if (renderedVisualFile) {
       renderedVisuals.push(
         `    <video id="visual-${id}" class="clip motion-rendered-visual" src="./${renderedVisualFile}" data-start="${start}" data-duration="${slot}" data-track-index="0" data-volume="0" muted playsinline></video>`
@@ -229,6 +236,7 @@ ${renderCaptions(id, shot.narration, audioDuration)}
 ${renderedVisuals.join('\n')}
 ${mounts.join('\n')}
 ${tracks.join('\n')}
+${fades.length ? '    <div id="motion-fade" aria-hidden="true"></div>' : ''}
   </main>
   <script>
     window.__hf = window.__hf || {};
@@ -241,6 +249,10 @@ ${tracks.join('\n')}
     });
     const timeline = gsap.timeline({ paused: true });
     timeline.to(clock, { seconds: ${duration}, duration: ${duration}, ease: 'none', onUpdate: () => draw(clock.seconds) }, 0);
+    for (const { start, end } of ${JSON.stringify(fades)}) {
+      timeline.fromTo('#motion-fade', { opacity: 0.88 },
+        { opacity: 0, duration: end - start, ease: 'power1.out', immediateRender: false }, start);
+    }
     window.__timelines = window.__timelines || {};
     window.__timelines['${MAIN_COMPOSITION_ID}'] = timeline;
   </script>

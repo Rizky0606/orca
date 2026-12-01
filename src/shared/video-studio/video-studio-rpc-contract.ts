@@ -1,4 +1,5 @@
 import * as z from 'zod'
+import { VideoStudioGenerationSchema } from './video-studio-generation-contract'
 import {
   VideoStudioEngineSchema,
   VideoStudioProjectFields,
@@ -106,6 +107,7 @@ export const VideoStudioCompositionStateSchema = z.object({
   currentInputFingerprint: z.string().optional(),
   canGenerate3dFromResearch: z.boolean().optional(),
   canGenerate3dFromDraft: z.boolean().optional(),
+  generationModels: z.array(z.string()).optional(),
   drift: VideoStudioCompositionDriftSummarySchema.optional()
 })
 export type VideoStudioCompositionState = z.infer<typeof VideoStudioCompositionStateSchema>
@@ -195,6 +197,7 @@ export const VideoStudioStartRenderParams = z
     projectId: VideoStudioProjectId,
     quality: VideoStudioRenderQualitySchema.default('looks'),
     generate3d: z.boolean().optional(),
+    generation: VideoStudioGenerationSchema.optional(),
     startSeconds: z.number().nonnegative().optional(),
     endSeconds: z.number().positive().optional()
   })
@@ -210,6 +213,14 @@ export const VideoStudioStartRenderParams = z
     message: 'Automatic 3D generation renders the full video',
     path: ['generate3d']
   })
+  .refine((v) => v.generation === undefined || v.generate3d === true, {
+    message: 'Generation settings require generate3d',
+    path: ['generation']
+  })
+export type VideoStudioRenderOptions = Omit<
+  z.infer<typeof VideoStudioStartRenderParams>,
+  'projectId' | 'quality'
+>
 export const VideoStudioStartRenderResult = z.object({
   job: VideoStudioRenderJobSnapshotSchema
 })

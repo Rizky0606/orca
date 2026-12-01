@@ -1,5 +1,9 @@
 # Video Studio render and repair commands
 
+In Video Studio, open **Production** on an empty project and choose **Write an idea** or **Find an idea with AI**. **Auto Generate Video** researches public sources, plans the scenes, creates narration, and renders an MP4. Source links and notes are saved in the project.
+
+The model menu lists the host's default `ORCA_VIDEO_STUDIO_CHAT_MODEL` and any additional model IDs in the comma-separated `ORCA_VIDEO_STUDIO_CHAT_MODELS` variable. Model choices share the host's `ORCA_VIDEO_STUDIO_CHAT_ENDPOINT` and configured API key. The default configuration uses ZRouter and `gpt-6-luna`.
+
 `pnpm video-studio:benchmark` renders the built-in fixtures and reports render time and QC findings. Use `--fixture` to select a fixture and `--repeats` to repeat it.
 
 `pnpm video-studio:repair --plan=repair-plan.json` runs a baseline draft, asks the configured models in order for a structured storyboard edit, and stops at the first measured improvement. `--benchmark` compares the configured models against the same baseline and prompt, within the plan's budget and attempt limits. Both commands use HyperFrames, Chrome, FFmpeg, and FFprobe on the machine running the command.
