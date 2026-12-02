@@ -28,6 +28,8 @@ export const BOT_TEMPLATE_SKILL_LINES: Record<BotTemplateSkill, string> = {
   'status-brief': 'Changed, blocked, needs a decision: a brief in under ten lines.',
   'spec-format': 'A one-page spec: problem, decision, scope, open questions.',
   'incident-timeline': 'Keep a timestamped timeline, then draft a blameless write-up.',
+  'video-production':
+    'Plan the story, evidence, procedural assets and motion for a Video Studio job.',
   'workspace-hygiene':
     'When a workspace is done or abandoned, and what to check before removing it.'
 }

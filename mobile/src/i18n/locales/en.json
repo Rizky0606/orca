@@ -6017,6 +6017,16 @@
         "example1": "Draft: “Bot sharing v2”. 3 decisions, 2 open questions.",
         "example2": "Saved to your Drive as a doc."
       },
+      "video-producer": {
+        "name": "Orca Video Producer",
+        "line": "Turns a Video Studio brief into a production plan.",
+        "firstChat": "Select this bot in Video Studio when you start an Auto Generate job.",
+        "watches": "Only the brief and evidence supplied by the Video Studio job",
+        "does": "Plans the story, checks claims, and describes procedural assets and motion.",
+        "reports": "In the Video Studio job, not in Home Chat",
+        "example1": "Storyboard: one visible change per scene.",
+        "example2": "Asset plan: stable part IDs for motion."
+      },
       "backlog-cleanup": {
         "name": "Backlog cleanup",
         "line": "Finds stale, duplicate and unowned issues.",
@@ -6631,8 +6641,10 @@
         "status-brief": "Changed, blocked, needs a decision: a brief in under ten lines.",
         "spec-format": "A one-page spec: problem, decision, scope, open questions.",
         "incident-timeline": "Keep a timestamped timeline, then draft a blameless write-up.",
+        "video-production": "Plan the story, evidence, procedural assets and motion for a Video Studio job.",
         "workspace-hygiene": "When a workspace is done or abandoned, and what to check before removing it."
-      }
+      },
+      "videoProduction": "video-production"
     },
     "waits": {
       "cancel": "Cancel",

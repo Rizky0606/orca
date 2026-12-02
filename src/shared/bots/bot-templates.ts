@@ -12,6 +12,8 @@ import { BOT_TEMPLATES_PLANNING } from './bot-template-catalog/planning'
 import { BOT_TEMPLATES_RELEASES } from './bot-template-catalog/releases'
 import { BOT_TEMPLATES_SUPPORT } from './bot-template-catalog/support'
 
+export const VIDEO_PRODUCER_TEMPLATE_ID = 'video-producer'
+
 /** Ids from before templates carried packages; an older host knows only these. */
 const LEGACY_BOT_TEMPLATE_IDS = ['support', 'release', 'followup', 'feedback', 'briefing'] as const
 
@@ -39,7 +41,8 @@ export const BOT_TEMPLATE_SKILLS = [
   'status-brief',
   'spec-format',
   'incident-timeline',
-  'workspace-hygiene'
+  'workspace-hygiene',
+  'video-production'
 ] as const
 export type BotTemplateSkill = (typeof BOT_TEMPLATE_SKILLS)[number]
 
@@ -102,6 +105,25 @@ export const BOT_TEMPLATES: readonly BotTemplate[] = [
   ...BOT_TEMPLATES_SUPPORT,
   ...BOT_TEMPLATES_PLANNING,
   ...BOT_TEMPLATES_OPS,
+  {
+    id: VIDEO_PRODUCER_TEMPLATE_ID,
+    category: 'planning',
+    name: 'Orca Video Producer',
+    line: 'Turns a Video Studio brief into a production plan.',
+    firstChat: 'Select this bot in Video Studio when you start an Auto Generate job.',
+    mascot: 'G1',
+    watches: 'Only the brief and evidence supplied by the Video Studio job',
+    does: 'Plans the story, checks claims, and describes procedural assets and motion.',
+    reports: 'In the Video Studio job, not in Home Chat',
+    connectors: [],
+    schedules: [],
+    events: [],
+    skills: ['video-production'],
+    example: [
+      'Storyboard: one visible change per scene.',
+      'Asset plan: stable part IDs for motion.'
+    ]
+  },
   ...BOT_TEMPLATES_PERSONAL
 ]
 

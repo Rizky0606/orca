@@ -7,6 +7,7 @@ import {
 import { getMainHttpClient } from '../../network/http-client'
 
 const MAX_PROMPT_BYTES = 1024 * 1024
+const MAX_VISION_REQUEST_BYTES = 1536 * 1024
 const MAX_RESPONSE_BYTES = 1024 * 1024
 const MAX_OUTPUT_TOKENS = 128_000
 const CHAT_OVERHEAD_TOKENS = 128
@@ -115,12 +116,47 @@ export async function requestRepairProposal(
   outputTokens: number,
   cancellation?: AbortSignal
 ): Promise<{ text: string; usage: RepairUsage }> {
+  validateRequestLimits(prompt, outputTokens)
+  return requestModelCompletion(model, prompt, outputTokens, cancellation)
+}
+
+export type RepairVisionPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
+export async function requestRepairVisionReview(
+  model: RepairModel,
+  content: RepairVisionPart[],
+  outputTokens: number,
+  cancellation: AbortSignal
+): Promise<string> {
+  validateRequestLimits('', outputTokens)
+  const { text } = await requestModelCompletion(model, content, outputTokens, cancellation)
+  return text
+}
+
+async function requestModelCompletion(
+  model: RepairModel,
+  content: string | RepairVisionPart[],
+  outputTokens: number,
+  cancellation?: AbortSignal
+): Promise<{ text: string; usage: RepairUsage }> {
   const result = RepairModelSchema.safeParse(model)
   if (!result.success) {
     throw new Error('Invalid repair model configuration')
   }
   const config = result.data
-  validateRequestLimits(prompt, outputTokens)
+  const vision = typeof content !== 'string'
+  const body = JSON.stringify({
+    model: config.id,
+    messages: [{ role: 'user', content }],
+    [config.tokenLimitParameter]: outputTokens,
+    n: 1,
+    stream: false
+  })
+  if (vision && Buffer.byteLength(body, 'utf8') > MAX_VISION_REQUEST_BYTES) {
+    throw new Error('Vision provider request exceeds its size limit')
+  }
 
   const headers = new Headers({ accept: 'application/json', 'content-type': 'application/json' })
   if (config.apiKeyEnv) {
@@ -143,13 +179,7 @@ export async function requestRepairProposal(
         credentials: 'omit',
         redirect: 'error',
         signal,
-        body: JSON.stringify({
-          model: config.id,
-          messages: [{ role: 'user', content: prompt }],
-          [config.tokenLimitParameter]: outputTokens,
-          n: 1,
-          stream: false
-        })
+        body
       }),
       signal
     )
@@ -182,8 +212,9 @@ export async function requestRepairProposal(
   }
   const { usage: reported, choices } = parsed.data
   const choice = ProviderChoiceSchema.safeParse(choices[0])
+  const complete = !vision || (choices.length === 1 && choice.data?.finish_reason === 'stop')
   return {
-    text: choice.data?.message.content ?? '',
+    text: complete ? (choice.data?.message.content ?? '') : '',
     usage: { inputTokens: reported.prompt_tokens, outputTokens: reported.completion_tokens }
   }
 }

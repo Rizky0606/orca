@@ -1,6 +1,24 @@
 import { expect, it } from 'vitest'
 import { VideoStudioProjectSchema } from '../../../shared/video-studio/video-studio-project'
 import { buildMotion3dComposition } from './motion3d-composition'
+import { GeneratedSceneMotionSchema } from './motion3d-assets'
+
+const motion = GeneratedSceneMotionSchema.parse({
+  assets: [{ assetId: 'paper' }],
+  camera: { position: [3, 2, 5], target: [0, 0, 0] },
+  tracks: [
+    {
+      target: { assetId: 'paper' },
+      property: 'rotation',
+      axis: 'y',
+      keyframes: [
+        { at: 0, value: 0 },
+        { at: 1, value: 1 }
+      ]
+    }
+  ],
+  beats: [{ at: 0.5, action: 'Paper turns' }]
+})
 
 it('renders untrusted model text as literal text without changing the stage script', () => {
   const project = VideoStudioProjectSchema.parse({
@@ -16,7 +34,7 @@ it('renders untrusted model text as literal text without changing the stage scri
   const shot = {
     heading: 'Heading',
     narration: 'Narration',
-    visual: 'plug' as const,
+    motion,
     durationSeconds: 5,
     audioSeconds: 4
   }
@@ -27,7 +45,7 @@ it('renders untrusted model text as literal text without changing the stage scri
 
   expect(untrusted.indexHtml).toContain('<title>&lt;i&gt;Title&lt;/i&gt;</title>')
   expect(untrusted.scenes[0]).toContain('<h1>&lt;b&gt;Heading&lt;/b&gt;</h1>')
-  expect(untrusted.scenes[0]).toContain('&lt;/p&gt;&lt;b&gt;Caption&lt;/b&gt;&amp;')
+  expect(untrusted.indexHtml).toContain('&lt;/p&gt;&lt;b&gt;Caption&lt;/b&gt;&amp;')
   expect(untrusted.stageJs).toBe(ordinary.stageJs)
 })
 
@@ -46,14 +64,13 @@ it('mounts a Remotion visual and its narration in the same frame slot', () => {
     {
       heading: 'Power plug',
       narration: 'The plug powers the standby circuit.',
-      visual: 'plug',
+      motion,
       durationSeconds: 3,
       audioSeconds: 2
     },
     {
       heading: 'Energy comparison',
       narration: 'The bars compare standby power.',
-      visual: 'bars',
       engine: 'remotion',
       durationSeconds: 4,
       audioSeconds: 3
@@ -70,5 +87,5 @@ it('mounts a Remotion visual and its narration in the same frame slot', () => {
     'src="./assets/video/scene-2.mp4" data-start="3" data-duration="4"'
   )
   expect(result.indexHtml).toContain('src="./assets/audio/scene-2.wav" data-start="3"')
-  expect(result.stageJs).toContain('"visual":null,"start":3,"duration":4')
+  expect(result.productionPlan.scenes[0].assetFiles).toEqual(['assets/generated/paper.json'])
 })

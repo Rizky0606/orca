@@ -10,6 +10,7 @@ import { computeCompositionDrift } from './documents/video-studio-composition-dr
 import { computeProjectInputFingerprint } from './engines/project-input-fingerprint'
 import type { VideoEngineAdapter } from './engines/video-render-engine'
 import { inspectMotion3dResearchDraft } from './generation/motion3d-research-draft'
+import { isVideoProducerProject } from './generation/video-producer-review-gate'
 import { getBuiltinStylePreset } from './style/builtin-style-presets'
 import type { VideoStudioStyleStore } from './style/video-studio-style-store'
 import { inspectVideoStudioCompositionState } from './video-studio-composition-paths'
@@ -162,10 +163,12 @@ export async function buildDetailedCompositionState(params: {
   }
 
   const driftReport = await computeCompositionDrift(projectDir).catch(() => null)
+  const producerProject = await isVideoProducerProject(projectDir)
   return {
     updatedCheck,
     state: {
       ...baseState,
+      ...(producerProject ? { producerProject } : {}),
       ...(checkStale !== undefined ? { checkStale } : {}),
       ...(live ? { currentInputFingerprint: live.inputFingerprint } : {}),
       ...(driftReport

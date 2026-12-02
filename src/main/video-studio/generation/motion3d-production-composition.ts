@@ -1,50 +1,59 @@
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { VIDEO_STUDIO_PRODUCTION_PLAN_FILE } from '../../../shared/video-studio/video-studio-production-plan'
 import type { VideoStudioProject } from '../../../shared/video-studio/video-studio-project'
 import { formatStoryboardMarkdown } from '../documents/video-studio-markdown-sync'
-import { probeRemotionSceneRuntime, renderRemotionScene } from '../engines/remotion-scene-runtime'
+import { renderRemotionScene } from '../engines/remotion-scene-runtime'
 import type { VideoEngineProcessDeps } from '../engines/video-render-engine'
 import { buildMotion3dComposition, type Motion3dShot } from './motion3d-composition'
 import type { Motion3dOpenMotionPreset } from './motion3d-openmotion-preset'
+import type { ProducerChart } from './video-producer-planning'
+import type { VideoProducerReferenceAnalysis } from './video-producer-reference'
 
 export async function writeMotion3dProductionComposition(params: {
   project: VideoStudioProject
-  shots: Motion3dShot[]
+  shots: (Motion3dShot & { chart?: ProducerChart; action?: string; evidence?: number[] })[]
   language: 'id' | 'en'
   idea: string
   preset?: Motion3dOpenMotionPreset
   staged: string
   deps: VideoEngineProcessDeps
   signal: AbortSignal
+  referenceAnalysis?: readonly VideoProducerReferenceAnalysis[]
 }) {
   const { project, shots, language, staged, deps, signal } = params
-  const useRemotion =
-    shots.some(({ visual }) => visual === 'bars') &&
-    (await probeRemotionSceneRuntime(deps)).available
-  const routed = useRemotion
-    ? shots.map((shot) =>
-        shot.visual === 'bars' ? { ...shot, engine: 'remotion' as const } : shot
-      )
-    : shots
   signal.throwIfAborted()
-  const source = buildMotion3dComposition(project, routed, language, params.preset)
+  const source = buildMotion3dComposition(project, shots, language, params.preset)
   const { width, height, fps, scenes } = source.productionPlan
 
   for (const [index, { renderedVisualFile, durationFrames }] of scenes.entries()) {
     if (renderedVisualFile) {
+      const chart = shots[index].chart
+      if (!chart) {
+        throw new Error('video_studio_auto_3d_plan_invalid')
+      }
+      const outputDir = join(staged, dirname(renderedVisualFile))
+      await mkdir(outputDir, { recursive: true })
       await renderRemotionScene({
-        outputDir: join(staged, dirname(renderedVisualFile)),
+        outputDir,
         fileName: basename(renderedVisualFile),
         width,
         height,
         fps,
         durationFrames,
-        cameraMove: shots[index].cameraMove,
+        chart,
         deps,
         signal
       })
     }
+  }
+  const referencePath = 'references/motion-analysis.json'
+  if (params.referenceAnalysis?.length) {
+    await mkdir(join(staged, 'references'), { recursive: true })
+    await writeFile(
+      join(staged, referencePath),
+      `${JSON.stringify(params.referenceAnalysis, null, 2)}\n`
+    )
   }
   await Promise.all([
     writeFile(join(staged, 'index.html'), source.indexHtml),
@@ -72,16 +81,17 @@ export async function writeMotion3dProductionComposition(params: {
           duration: scenes[i].durationFrames / fps,
           status: 'animated',
           engine: scenes[i].engine,
-          camera: shot.cameraMove,
           transitionIn: shot.transitionIn,
           src: scenes[i].compositionFile,
           voiceover: shot.narration,
           voiceoverFile: scenes[i].narrationFile,
-          assets: [],
+          assets: [...new Set(shot.motion?.assets.map(({ assetId }) => assetId))],
           motionPresets: [],
           lockedSections: [],
           extra: {
-            visual: shot.visual,
+            ...(shot.action ? { action: shot.action } : {}),
+            ...(shot.evidence ? { evidence: shot.evidence.join(', ') } : {}),
+            ...(scenes[i].engineReason ? { engine_reason: scenes[i].engineReason } : {}),
             ...(scenes[i].openMotionPresetFile
               ? { openmotion_preset: scenes[i].openMotionPresetFile }
               : {})
@@ -98,6 +108,7 @@ export async function writeMotion3dProductionComposition(params: {
     'STORYBOARD.md',
     'stage.js',
     VIDEO_STUDIO_PRODUCTION_PLAN_FILE,
+    ...(params.referenceAnalysis?.length ? [referencePath] : []),
     ...scenes.flatMap(({ compositionFile, narrationFile, renderedVisualFile }) =>
       [compositionFile, narrationFile, renderedVisualFile].filter(
         (path): path is string => path !== undefined

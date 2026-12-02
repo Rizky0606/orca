@@ -9,12 +9,12 @@ Use Orca's automatic 3D generation for a short educational video. Give each shot
 
 ## Generate the video
 
-- In Video Studio, create a project, enter the topic or brief, and choose **Production → Generate 3D video**.
+- In Orca, create a **Video Producer** bot from the built-in template. In Video Studio, enter a brief, choose the bot under **Production**, and click **Generate 3D video**.
 - For a draft sent from General Chat, open its Production tab and use the same action. The project keeps the research brief and sources and archives the draft script and storyboard.
-- From an Orca source checkout, run `pnpm exec tsx config/scripts/video-studio/generate-motion3d.mts --prompt "Explain why unplugging unused devices matters, in Indonesian" --seconds 45`. The command prints the project and MP4 paths. Pass `--output <directory>` to choose the parent directory for the new project.
-- The execution host needs HyperFrames, Chrome, FFmpeg, FFprobe, and the `edge-tts` command on its PATH. Supply `ZROUTER_API_KEY` on that host for the default `gpt-6-luna` planner. An OpenAI-compatible endpoint, model ID, and API-key environment variable can be selected by the host's `ORCA_VIDEO_STUDIO_CHAT_ENDPOINT`, `ORCA_VIDEO_STUDIO_CHAT_MODEL`, and `ORCA_VIDEO_STUDIO_CHAT_KEY_ENV` settings. The model receives the brief, and Edge speech receives the narration.
+- From a source checkout, run `pnpm exec tsx config/scripts/video-studio/generate-motion3d.mts --prompt "Explain how removable adhesive works, in Indonesian" --seconds 45`. This standalone command uses the host's chat model and renders a review draft. Pass `--output <directory>` to choose where it writes the project.
+- The host needs HyperFrames, Chrome, FFmpeg, FFprobe, and `edge-tts`. For the standalone command, configure `ZROUTER_API_KEY` or the alternate `ORCA_VIDEO_STUDIO_CHAT_ENDPOINT`, `ORCA_VIDEO_STUDIO_CHAT_MODEL`, and `ORCA_VIDEO_STUDIO_CHAT_KEY_ENV`. Edge speech receives the narration text.
 
-The pipeline produces an idea, script, storyboard, synthesized audio, animated Three.js scenes, burned-in captions, and an MP4. Indonesian and English narration are supported. The requested length guides the script, while actual speech fixes the scene timings.
+The producer researches the topic and checks source claims, directs the storyboard, creates editable procedural 3D assets, and choreographs them to the narration. Speech timing drives the bottom-centered captions. Indonesian and English are supported.
 
 `production-plan.json` records the engine, frame range, and media paths for each scene.
 
@@ -26,6 +26,6 @@ The pipeline produces an idea, script, storyboard, synthesized audio, animated T
 
 ## Inspect the result
 
-Use the rendered MP4 and its QC report. Compare two frames from the same scene to confirm that the object or camera moves as intended, and check that text and narration describe the same action. Keep the source project when the user wants to edit or render it again.
-
-The runnable template lives in `src/main/video-studio/generation`. The planner selects trusted visual IDs for a plug, television, iron, fridge, orbit, comparison bars, or layers. For subjects that need custom objects or choreography, author those assets explicitly and verify the frame at each visual beat.
+- With the host's `ORCA_VIDEO_STUDIO_VISION_MODEL` configured, you can opt in to send sampled draft frames and scene context to the displayed provider. A passing review can trigger the final render; actionable findings allow one animation revision and another draft review.
+- Without consent or a passing review, watch the draft, then use **Approve and render final**. If the composition changes, render a new draft before approving it.
+- Compare frames within a scene: the relevant object should change position, pose, or shape in a way that explains the narration, rather than just rotating the camera. Keep the source project to edit the generated assets or composition.

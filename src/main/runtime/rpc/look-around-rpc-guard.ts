@@ -3,6 +3,7 @@ import {
   lookAroundOrchestrationAllowed,
   REPLY_ONLY_REFUSAL
 } from '../../bots/bot-look-around-policy'
+import { isBotVideoProducerSession } from '../../bots/bot-video-producer-session-id'
 import type { BotLookAroundStore } from '../../bots/bot-look-around-store'
 import { InvalidArgumentError } from './core'
 
@@ -24,7 +25,13 @@ export function assertLookAroundMayCall(
       ? params.callerSessionId
       : undefined
   for (const id of [sessionId, caller]) {
-    if (typeof id === 'string' && id && runtime.lookAround?.botOfTidyUp(id)) {
+    if (typeof id !== 'string' || !id) {
+      continue
+    }
+    if (isBotVideoProducerSession(id)) {
+      throw new InvalidArgumentError('A Video Producer job chat only replies to Video Studio.')
+    }
+    if (runtime.lookAround?.botOfTidyUp(id)) {
       throw new InvalidArgumentError(REPLY_ONLY_REFUSAL)
     }
   }

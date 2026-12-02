@@ -25,6 +25,7 @@ export const AssetFormatSchema = z.enum([
   'glb',
   'gltf',
   'lottie',
+  'procedural-json',
   'html',
   'mp4',
   'webm',

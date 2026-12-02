@@ -12,6 +12,22 @@ export type VideoStudioRenderQuality = z.infer<typeof VideoStudioRenderQualitySc
 
 export const VIDEO_STUDIO_FPS_OPTIONS = [24, 30, 60] as const
 
+const VideoStudioProducerReviewSchema = z.object({
+  kind: z.enum(['draft', 'final']),
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+  creative: z.enum(['passed', 'revision', 'manual', 'approved']),
+  findings: z
+    .array(
+      z.object({
+        sceneId: z.string(),
+        atSeconds: z.number().nonnegative(),
+        message: z.string()
+      })
+    )
+    .max(24),
+  manualReason: z.string().optional()
+})
+
 export const VideoStudioRenderRecordSchema = z.object({
   id: VideoStudioProjectId,
   engine: VideoStudioEngineSchema,
@@ -25,6 +41,7 @@ export const VideoStudioRenderRecordSchema = z.object({
   renderTimeMs: z.number().nonnegative().optional(),
   sourceStartSeconds: z.number().nonnegative().optional(),
   review: VideoStudioRenderReviewSchema.optional(),
+  producer: VideoStudioProducerReviewSchema.optional(),
   createdAt: z.number()
 })
 export type VideoStudioRenderRecord = z.infer<typeof VideoStudioRenderRecordSchema>

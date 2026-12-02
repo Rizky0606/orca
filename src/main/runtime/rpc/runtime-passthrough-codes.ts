@@ -52,6 +52,7 @@ export const RUNTIME_PASSTHROUGH_CODES: ReadonlySet<string> = new Set([
   'video_studio_render_file_missing',
   'video_studio_render_cancelled',
   'video_studio_validation_required',
+  'video_studio_producer_review_required',
   'video_studio_storyboard_build_conflict',
   'video_studio_storyboard_build_invalid',
   'video_studio_storyboard_asset_unsupported',

@@ -13,6 +13,7 @@ const ProjectFile = z
 export const VideoStudioProductionPlanSchema = z
   .strictObject({
     schemaVersion: z.literal(1),
+    producer: z.literal(true).optional(),
     fps: z.int().min(12).max(120),
     width: z.int().positive().max(8192),
     height: z.int().positive().max(8192),
@@ -28,6 +29,8 @@ export const VideoStudioProductionPlanSchema = z
           startFrame: z.int().nonnegative(),
           durationFrames: z.int().positive(),
           compositionFile: ProjectFile,
+          assetFiles: z.array(ProjectFile).max(12).optional(),
+          engineReason: z.string().max(250).optional(),
           renderedVisualFile: ProjectFile.optional(),
           narrationFile: ProjectFile.optional(),
           openMotionPresetFile: z.string().max(512).refine(isPluginRepositoryPath).optional()

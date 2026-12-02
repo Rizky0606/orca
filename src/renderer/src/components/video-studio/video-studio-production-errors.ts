@@ -1,5 +1,6 @@
 import type { Translate } from '@/i18n/use-translate'
 import { RuntimeRpcCallError } from '@/runtime/rpc/calls/runtime-rpc-result'
+import { mapGenerationMediaError } from './video-studio-generation-media-errors'
 
 export function mapAuto3dError(t: Translate, code: string | undefined): string | undefined {
   switch (code) {
@@ -53,9 +54,33 @@ export function mapAuto3dError(t: Translate, code: string | undefined): string |
         'videoStudio.generate3dAssetFailed',
         'Orca could not prepare the 3D assets on the project host. Check the job logs for details.'
       )
-    case undefined:
+    case 'video_studio_producer_review_required':
+      return t(
+        'videoStudio.producerNeedsReview',
+        'Review the current draft before rendering a final video.'
+      )
+    case 'video_studio_producer_stale_draft':
+      return t(
+        'videoStudio.producerStaleDraft',
+        'The draft no longer matches the composition. Render a new review draft.'
+      )
+    case 'video_studio_producer_missing_audio':
+      return t(
+        'videoStudio.producerMissingAudio',
+        'The render is missing its narration audio. Fix it and render another draft.'
+      )
+    case 'video_studio_producer_incomplete_review':
+      return t(
+        'videoStudio.producerIncompleteReview',
+        'Orca could not complete the local media check. Verify FFmpeg and FFprobe on the project host.'
+      )
+    case 'video_studio_producer_technical_review_failed':
+      return t(
+        'videoStudio.producerReviewFailed',
+        'The render failed its technical checks. Inspect the findings and render another draft.'
+      )
     default:
-      return undefined
+      return mapGenerationMediaError(t, code)
   }
 }
 

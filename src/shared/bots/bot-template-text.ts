@@ -152,6 +152,8 @@ function translatedSkillName(skill: BotTemplateSkill, t: Translate): string {
       return t('bots.templateSkills.incidentTimeline', 'incident-timeline')
     case 'workspace-hygiene':
       return t('bots.templateSkills.workspaceHygiene', 'workspace-hygiene')
+    case 'video-production':
+      return t('bots.templateSkills.videoProduction', 'video-production')
   }
 }
 

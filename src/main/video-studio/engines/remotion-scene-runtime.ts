@@ -14,7 +14,7 @@ import { isAbsolute, join } from 'node:path'
 import { canonicalRealpath, resolveContainedPath } from '../video-studio-path-containment'
 import { parseNodeMajor } from './hyperframes-doctor-parser'
 import { buildRemotionSceneComposition, REMOTION_SCENE_ID } from './remotion-scene-composition'
-import type { Motion3dCameraMove } from '../generation/motion3d-plan'
+import type { ProducerChart } from '../generation/video-producer-planning'
 import type {
   HyperFramesEnvironmentReport,
   VideoEngineProcessDeps,
@@ -108,7 +108,7 @@ type RemotionSceneRequest = {
   height: number
   fps: number
   durationFrames: number
-  cameraMove?: Motion3dCameraMove
+  chart: ProducerChart
   deps: VideoEngineProcessDeps
   signal?: AbortSignal
   onProgress?: (update: VideoRenderProgressUpdate) => void
@@ -121,7 +121,7 @@ export async function renderRemotionScene({
   height,
   fps,
   durationFrames,
-  cameraMove,
+  chart,
   deps,
   signal,
   onProgress
@@ -160,7 +160,7 @@ export async function renderRemotionScene({
     await writeFile(join(cwd, 'package.json'), '{"name":"orca-remotion-scene","private":true}')
     await writeFile(
       join(cwd, entry),
-      buildRemotionSceneComposition({ width, height, fps, durationFrames, cameraMove })
+      buildRemotionSceneComposition({ width, height, fps, durationFrames, chart })
     )
     await symlink(await canonicalRealpath(runtime.modules), join(cwd, 'node_modules'), 'junction')
     const result = await deps.runProcessStreaming({

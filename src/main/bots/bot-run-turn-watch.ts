@@ -122,7 +122,8 @@ export function watchBotTurnEnds(host: BotTurnHost): BotTurnWatch {
   const turnEnds = new Map<string, number>()
   let ended = false
   let wake = (): void => {}
-  const dispose = host.subscribeTurnCompletions({
+  let unsubscribeJournal = (): void => {}
+  const unsubscribeCompletions = host.subscribeTurnCompletions({
     id: `bot-run:${randomUUID()}`,
     emit: (event) => {
       if (event.type === 'end') {
@@ -136,6 +137,17 @@ export function watchBotTurnEnds(host: BotTurnHost): BotTurnWatch {
       wake()
     }
   })
+  let disposed = false
+  const dispose = (): void => {
+    if (disposed) {
+      return
+    }
+    disposed = true
+    ended = true
+    unsubscribeJournal()
+    unsubscribeCompletions()
+    wake()
+  }
   return {
     dispose,
     next: async (send) => {
@@ -156,9 +168,17 @@ export function watchBotTurnEnds(host: BotTurnHost): BotTurnWatch {
           }
         })
         .catch(() => () => {})
+      unsubscribeJournal = () => {
+        journalChanged.dispose()
+        unsubscribe()
+        unsubscribeJournal = () => {}
+      }
+      if (disposed) {
+        unsubscribeJournal()
+      }
       const seen = () => (turnEnds.get(send.sessionId) ?? 0) + changes
       try {
-        for (;;) {
+        while (!disposed) {
           const before = seen()
           // A journal that can't be read can't tell which turn was the run's.
           const end = await readRunTurn(host, send).catch(() => unavailable('unread'))
@@ -172,9 +192,8 @@ export function watchBotTurnEnds(host: BotTurnHost): BotTurnWatch {
             await new Promise<void>((resolve) => (wake = resolve))
           }
         }
+        throw new Error('Orca stopped watching this run before it reported completion.')
       } finally {
-        journalChanged.dispose()
-        unsubscribe()
         dispose()
       }
     }

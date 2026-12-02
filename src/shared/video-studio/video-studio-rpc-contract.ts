@@ -1,5 +1,4 @@
 import * as z from 'zod'
-import { VideoStudioGenerationSchema } from './video-studio-generation-contract'
 import {
   VideoStudioEngineSchema,
   VideoStudioProjectFields,
@@ -24,6 +23,7 @@ import {
 export * from './video-studio-asset-rpc-contract'
 export * from './video-studio-document-rpc-contract'
 export * from './video-studio-style-rpc-contract'
+export * from './video-studio-render-request'
 export {
   VideoStudioCheckFindingSchema,
   VideoStudioCheckResultSchema,
@@ -107,7 +107,12 @@ export const VideoStudioCompositionStateSchema = z.object({
   currentInputFingerprint: z.string().optional(),
   canGenerate3dFromResearch: z.boolean().optional(),
   canGenerate3dFromDraft: z.boolean().optional(),
+  producerProject: z.boolean().optional(),
   generationModels: z.array(z.string()).optional(),
+  producerBots: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  creativeVision: z
+    .object({ identity: z.string(), provider: z.string(), modelId: z.string() })
+    .optional(),
   drift: VideoStudioCompositionDriftSummarySchema.optional()
 })
 export type VideoStudioCompositionState = z.infer<typeof VideoStudioCompositionStateSchema>
@@ -192,35 +197,6 @@ export const VideoStudioRenderJobSnapshotSchema = z.object({
 })
 export type VideoStudioRenderJobSnapshot = z.infer<typeof VideoStudioRenderJobSnapshotSchema>
 
-export const VideoStudioStartRenderParams = z
-  .strictObject({
-    projectId: VideoStudioProjectId,
-    quality: VideoStudioRenderQualitySchema.default('looks'),
-    generate3d: z.boolean().optional(),
-    generation: VideoStudioGenerationSchema.optional(),
-    startSeconds: z.number().nonnegative().optional(),
-    endSeconds: z.number().positive().optional()
-  })
-  .refine(
-    (v) =>
-      v.startSeconds === undefined || v.endSeconds === undefined || v.endSeconds > v.startSeconds,
-    {
-      message: 'endSeconds must be greater than startSeconds',
-      path: ['endSeconds']
-    }
-  )
-  .refine((v) => !v.generate3d || (v.startSeconds === undefined && v.endSeconds === undefined), {
-    message: 'Automatic 3D generation renders the full video',
-    path: ['generate3d']
-  })
-  .refine((v) => v.generation === undefined || v.generate3d === true, {
-    message: 'Generation settings require generate3d',
-    path: ['generation']
-  })
-export type VideoStudioRenderOptions = Omit<
-  z.infer<typeof VideoStudioStartRenderParams>,
-  'projectId' | 'quality'
->
 export const VideoStudioStartRenderResult = z.object({
   job: VideoStudioRenderJobSnapshotSchema
 })
@@ -329,7 +305,6 @@ export type VideoStudioStartPreviewParams = z.infer<typeof VideoStudioStartPrevi
 export type VideoStudioStartPreviewResult = z.infer<typeof VideoStudioStartPreviewResult>
 export type VideoStudioStopPreviewParams = z.infer<typeof VideoStudioStopPreviewParams>
 export type VideoStudioStopPreviewResult = z.infer<typeof VideoStudioStopPreviewResult>
-export type VideoStudioStartRenderParams = z.infer<typeof VideoStudioStartRenderParams>
 export type VideoStudioStartRenderResult = z.infer<typeof VideoStudioStartRenderResult>
 export type VideoStudioCancelRenderParams = z.infer<typeof VideoStudioCancelRenderParams>
 export type VideoStudioCancelRenderResult = z.infer<typeof VideoStudioCancelRenderResult>

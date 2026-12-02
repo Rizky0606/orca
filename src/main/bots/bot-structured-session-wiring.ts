@@ -1,4 +1,6 @@
 // A host's structured-session wiring for bots: preambles, own tools, the turn context, and look-around turns.
+import { join } from 'node:path'
+import { isBotVideoProducerSession } from './bot-video-producer-session-id'
 import type { Bot } from '../../shared/bot-types'
 import type { KnownPairedBotRoster } from './paired-bot-rosters'
 import type { StructuredAgentSessionRuntimeDeps } from '../runtime/agent-session/installation/structured-agent-session-runtime-contract'
@@ -153,8 +155,12 @@ export function botStructuredSessionWiring(deps: {
     clientName: deps.clientName
   })
   return {
-    resolveSessionInstructions: (record, launchDirectory, linkedSkills) => {
+    resolveSessionInstructions: async (record, launchDirectory, linkedSkills) => {
       const bot = botOfRecord(record)
+      if (isBotVideoProducerSession(record.sessionId)) {
+        // The selected bot's profile, without its other chats, connector context or shared memory.
+        return bot ? localBotHomeFilesystem.readText(join(botHomeFolder(bot), 'SOUL.md')) : null
+      }
       return botSessionInstructions(
         turnContext,
         bot ? [bot] : [],
@@ -173,6 +179,9 @@ export function botStructuredSessionWiring(deps: {
     },
     // Every launch of a bot's chat, Look around too: a copy left in its config would be readable by it.
     prepareSessionLaunch: async (record) => {
+      if (isBotVideoProducerSession(record.sessionId)) {
+        return
+      }
       const bot = botOfRecord(record)
       if (bot) {
         await deps.scrubToolSecrets?.(bot)
@@ -209,10 +218,16 @@ export function botStructuredSessionWiring(deps: {
       }
     },
     prepareSessionLinkedSkills: async (record) => {
+      if (isBotVideoProducerSession(record.sessionId)) {
+        return NO_LINKED_SKILLS
+      }
       const bot = botOfRecord(record)
       return bot ? syncLinkedSkills(bot) : NO_LINKED_SKILLS
     },
     resolveSessionLinkedSkills: async (record) => {
+      if (isBotVideoProducerSession(record.sessionId)) {
+        return NO_LINKED_SKILLS
+      }
       const bot = botOfRecord(record)
       if (!bot) {
         return NO_LINKED_SKILLS
@@ -236,12 +251,21 @@ export function botStructuredSessionWiring(deps: {
     },
     turnContext: {
       ...turnContext,
-      mentions,
+      plan: (id, message, held) =>
+        isBotVideoProducerSession(id) ? Promise.resolve(null) : turnContext.plan(id, message, held),
+      mentions: (id, message) =>
+        isBotVideoProducerSession(id) ? Promise.resolve(null) : mentions(id, message),
       handedOver: (sessionId, message) => {
+        if (isBotVideoProducerSession(sessionId)) {
+          return
+        }
         deps.work.handedOver(sessionId, message)
         turnContext.handedOver?.(sessionId, message)
       },
       turnEnded: (sessionId, turnId, readItems, writeNote, ended) => {
+        if (isBotVideoProducerSession(sessionId)) {
+          return
+        }
         deps.work.turnEnded(sessionId)
         deps.requestTurnEnded?.(sessionId, turnId, ended)
         turnContext.turnEnded?.(sessionId, turnId, readItems, writeNote)
@@ -249,12 +273,15 @@ export function botStructuredSessionWiring(deps: {
     },
     // A look reads through its allow-list; a tidy-up only replies, its new memory in its reply.
     readOnlySession: (sessionId) =>
-      deps.lookAround.botOfLook(sessionId) !== null
-        ? 'look-around'
-        : deps.lookAround.botOfTidyUp(sessionId) !== null
-          ? 'reply-only'
-          : null,
+      isBotVideoProducerSession(sessionId)
+        ? 'reply-only'
+        : deps.lookAround.botOfLook(sessionId) !== null
+          ? 'look-around'
+          : deps.lookAround.botOfTidyUp(sessionId) !== null
+            ? 'reply-only'
+            : null,
     quietTurnEnd: (sessionId, outcome, usageLimited) =>
+      isBotVideoProducerSession(sessionId) ||
       deps.lookAround.lookTurnIsQuiet(sessionId, outcome, usageLimited === true),
     isBotHome: (workspaceId) => lookup.byHome(workspaceId) !== null
   }

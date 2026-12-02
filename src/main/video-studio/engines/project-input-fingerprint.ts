@@ -82,6 +82,7 @@ async function collectFingerprintFiles(
     const extension = extname(entry.name).toLowerCase()
     if (
       EXECUTABLE_EXTENSIONS.has(extension) ||
+      (rel.startsWith('assets/generated/') && extension === '.json') ||
       (rel.startsWith('assets/audio/') && AUDIO_EXTENSIONS.has(extension)) ||
       (rel.startsWith('assets/video/') && VIDEO_EXTENSIONS.has(extension))
     ) {

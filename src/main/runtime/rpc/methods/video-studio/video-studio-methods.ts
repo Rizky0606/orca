@@ -44,6 +44,7 @@ import { openVideoStudioCompositionWorkspace } from './video-studio-composition-
 import { VIDEO_STUDIO_DOCUMENT_METHODS } from './video-studio-document-methods'
 import { profileDirectory, requireProject, runVideoStudioRpc } from './video-studio-rpc-context'
 import { VIDEO_STUDIO_STYLE_METHODS } from './video-studio-style-methods'
+import { producerBotForRender, producerCompositionState } from './video-producer-rpc'
 
 async function readRenderChunk(
   directory: string,
@@ -145,7 +146,7 @@ export const VIDEO_STUDIO_METHODS = [
     handler: ({ projectId }, context) =>
       runVideoStudioRpc(context, async () => {
         const { manager } = await requireProject(context, projectId)
-        return manager.getCompositionState(projectId)
+        return producerCompositionState(await manager.getCompositionState(projectId), context)
       })
   }),
   defineMethod({
@@ -187,8 +188,9 @@ export const VIDEO_STUDIO_METHODS = [
     handler: ({ projectId, quality, ...options }, context) =>
       runVideoStudioRpc(context, async () => {
         const { project, manager } = await requireProject(context, projectId)
+        const openBot = producerBotForRender(context, projectId, options)
         return {
-          job: await manager.startRender(project, quality, options)
+          job: await manager.startRender(project, quality, { ...options, openProducerBot: openBot })
         }
       })
   }),

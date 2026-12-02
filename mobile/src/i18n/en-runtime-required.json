@@ -456,6 +456,7 @@
         "security-checklist": "Secrets, injection, auth checks and unsafe defaults to look for in a change.",
         "spec-format": "A one-page spec: problem, decision, scope, open questions.",
         "status-brief": "Changed, blocked, needs a decision: a brief in under ten lines.",
+        "video-production": "Plan the story, evidence, procedural assets and motion for a Video Studio job.",
         "workspace-hygiene": "When a workspace is done or abandoned, and what to check before removing it."
       }
     },
@@ -834,6 +835,16 @@
           }
         },
         "watches": "Your Orca workspaces"
+      },
+      "video-producer": {
+        "does": "Plans the story, checks claims, and describes procedural assets and motion.",
+        "example1": "Storyboard: one visible change per scene.",
+        "example2": "Asset plan: stable part IDs for motion.",
+        "firstChat": "Select this bot in Video Studio when you start an Auto Generate job.",
+        "line": "Turns a Video Studio brief into a production plan.",
+        "name": "Orca Video Producer",
+        "reports": "In the Video Studio job, not in Home Chat",
+        "watches": "Only the brief and evidence supplied by the Video Studio job"
       },
       "workspace-cleanup": {
         "does": "Lists workspaces that are done or abandoned, with uncommitted changes; removes only the ones you pick.",

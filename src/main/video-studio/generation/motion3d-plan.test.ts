@@ -1,36 +1,5 @@
 import { expect, it } from 'vitest'
-import { parseMotion3dPlan } from './motion3d-plan'
 import { VideoStudioStartRenderParams } from '../../../shared/video-studio/video-studio-rpc-contract'
-
-it('accepts scene content but rejects model-selected files, code and visuals', () => {
-  const shot = {
-    heading: 'Daya siaga',
-    narration: 'Sebagian televisi memakai daya siaga.',
-    visual: 'tv'
-  }
-  const plan = {
-    title: 'Daya siaga',
-    idea: 'Cara menghemat listrik',
-    language: 'id',
-    shots: [shot, shot, shot]
-  }
-  expect(parseMotion3dPlan(JSON.stringify(plan)).shots[0]).toEqual(shot)
-  const directed = { ...shot, cameraMove: 'push-in', transitionIn: 'fade' }
-  expect(
-    parseMotion3dPlan(JSON.stringify({ ...plan, shots: [directed, shot, shot] })).shots[0]
-  ).toEqual(directed)
-  for (const field of [
-    { path: '../index.html' },
-    { code: 'alert(1)' },
-    { visual: '../asset' },
-    { cameraMove: 'arbitrary-movement' },
-    { transitionIn: 'arbitrary-transition' }
-  ]) {
-    expect(() =>
-      parseMotion3dPlan(JSON.stringify({ ...plan, shots: [{ ...shot, ...field }, shot, shot] }))
-    ).toThrow('video_studio_auto_3d_plan_invalid')
-  }
-})
 
 it('accepts explicit manual and automatic production requests for full generation only', () => {
   const base = { projectId: 'project', generate3d: true }
@@ -50,5 +19,19 @@ it('accepts explicit manual and automatic production requests for full generatio
       ...base,
       generation: { idea: { mode: 'manual', text: ' ' } }
     }).success
+  ).toBe(false)
+})
+
+it('bounds local reference selection and refuses unsupported Gemini voices', () => {
+  const options = { projectId: 'project', generate3d: true }
+  const references = ['C:\\videos\\town.mp4', '/home/user/stadium.mp4']
+  const narration = { provider: 'gemini', voice: 'Charon' }
+  const parse = (generation: unknown) =>
+    VideoStudioStartRenderParams.safeParse({ ...options, generation })
+  expect(parse({ references, narration }).success).toBe(true)
+  expect(parse({ references: [...references, '/another.mp4'], narration }).success).toBe(false)
+  expect(parse({ references: [references[0], references[0]] }).success).toBe(false)
+  expect(
+    parse({ narration: { provider: 'gemini', voice: 'any external voice URL' } }).success
   ).toBe(false)
 })

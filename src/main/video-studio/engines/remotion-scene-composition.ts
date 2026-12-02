@@ -1,4 +1,4 @@
-import type { Motion3dCameraMove } from '../generation/motion3d-plan'
+import type { ProducerChart } from '../generation/video-producer-planning'
 
 export const REMOTION_SCENE_ID = 'OrcaComparison'
 
@@ -7,13 +7,13 @@ export function buildRemotionSceneComposition({
   height,
   fps,
   durationFrames,
-  cameraMove
+  chart: measuredChart
 }: {
   width: number
   height: number
   fps: number
   durationFrames: number
-  cameraMove?: Motion3dCameraMove
+  chart: ProducerChart
 }): string {
   const landscape = width > height
   const chart = landscape
@@ -22,30 +22,32 @@ export function buildRemotionSceneComposition({
   return `import React from 'react';
 import { AbsoluteFill, Composition, Easing, interpolate, registerRoot, useCurrentFrame, useVideoConfig } from 'remotion';
 
-const bars = [
-  { length: 54, color: '#719afc' },
-  { length: 87, color: '#5ce1c2' },
-  { length: 68, color: '#f3b863' },
-];
+const measured = ${JSON.stringify(measuredChart)};
+const colors = ['#719afc', '#5ce1c2', '#f3b863', '#dba7f3', '#b6d985'];
+const maxValue = Math.max(...measured.values.map(({value}) => value));
+const bars = measured.values.map(({label, value}, index) => ({
+  label, value, length: 100 * value / maxValue, color: colors[index]
+}));
 
 function Comparison() {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
   const progress = durationInFrames === 1 ? 1 : frame / (durationInFrames - 1);
-  const scale = ${cameraMove === 'hold' || cameraMove === 'orbit' ? '1' : '0.92 + 0.16 * progress'};
-  const angle = ${cameraMove === 'hold' || cameraMove === 'push-in' ? '0' : '-10 + 20 * progress'};
   return (
     <AbsoluteFill style={{background: 'radial-gradient(ellipse at 51% 45%, #214c57 2%, #152c43 58%, #101c34 100%)'}}>
-      <div style={{ ...${JSON.stringify(chart)}, position: 'absolute', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', transform: 'perspective(1100px) rotateY(' + angle + 'deg) scale(' + scale + ')' }}>
-        {bars.map(({length, color}, index) => {
+      <div style={{ ...${JSON.stringify(chart)}, position: 'absolute', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', color: '#fff7ec', fontFamily: 'system-ui, sans-serif', fontSize: '2.5vmin' }}>
+        {bars.map(({length, color, label, value}, index) => {
           const amount = interpolate(progress, [index * 0.10, 0.76 + index * 0.12], [0, length], {
             easing: Easing.inOut(Easing.sin),
             extrapolateLeft: 'clamp',
             extrapolateRight: 'clamp',
           });
           return (
-            <div key={color} style={{background: '#24415c', height: '20%', borderRadius: 999, overflow: 'hidden'}}>
-              <div style={{background: color, height: '100%', width: amount + '%', borderRadius: 999}} />
+            <div key={color} style={{display: 'flex', flexDirection: 'column', justifyContent: 'center', flex: 1, minHeight: 0}}>
+              <div style={{display: 'flex', justifyContent: 'space-between', gap: '0.35em'}}><span>{label}</span><span>{value} {measured.unit}</span></div>
+              <div style={{background: '#24415c', height: '28%', borderRadius: 999, overflow: 'hidden'}}>
+                <div style={{background: color, height: '100%', width: amount + '%', borderRadius: 999}} />
+              </div>
             </div>
           );
         })}

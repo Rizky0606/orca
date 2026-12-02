@@ -12,7 +12,9 @@ import type {
   VideoEngineProcessDeps,
   VideoRenderEngineAdapter
 } from './engines/video-render-engine'
-import { prepareMotion3dProject } from './generation/motion3d-generation'
+import type { VideoProducerSession } from './generation/video-producer-planning'
+import { isVideoProducerProject } from './generation/video-producer-review-gate'
+import { runVideoProducerJob } from './video-studio-producer-job'
 import type { VideoStudioCatalog } from './video-studio-catalog'
 import type { VideoStudioHostServices } from './video-studio-host-services'
 import { runVideoStudioRenderTask } from './video-studio-job-runner'
@@ -24,11 +26,11 @@ import {
 } from './video-studio-job-state'
 import { withExecutionVerifiedSnapshot } from './video-studio-trust-store'
 
-export async function startVerifiedProjectRender(params: {
+export type StartProjectRender = {
   project: VideoStudioProject
   projectDir: string
   quality: VideoStudioRenderQuality
-  options?: VideoStudioRenderOptions
+  options?: VideoStudioRenderOptions & { openProducerBot?: (jobId: string) => VideoProducerSession }
   adapter: VideoRenderEngineAdapter
   engineDeps: VideoEngineProcessDeps
   services: Pick<VideoStudioHostServices, 'trustStore' | 'locks' | 'tx'>
@@ -38,19 +40,34 @@ export async function startVerifiedProjectRender(params: {
   beforeExecutionSpawn?: (projectId: string, projectDir: string) => Promise<void>
   jobs: Map<string, ActiveJobEntry>
   notify: () => void
-}): Promise<VideoStudioRenderJobSnapshot> {
+}
+
+export async function startVerifiedProjectRender(
+  params: StartProjectRender
+): Promise<VideoStudioRenderJobSnapshot> {
   const { project, projectDir, quality, options, adapter, engineDeps, services, jobs, notify } =
     params
-  const { trustStore, locks, tx } = services
+  const { trustStore } = services
   const generate3d = options?.generate3d
+  const producerProject =
+    !generate3d &&
+    (project.renders.some(({ producer }) => producer !== undefined) ||
+      (await isVideoProducerProject(projectDir)))
+  const approveId = options?.approveDraftRenderId
+  const scopedSample = options?.startSeconds !== undefined || options?.endSeconds !== undefined
+  if (producerProject && !approveId && quality !== 'draft') {
+    throw new Error('video_studio_producer_review_required')
+  }
+  const producerManual =
+    !generate3d && (approveId !== undefined || (producerProject && !scopedSample))
   const previousJob = jobs.get(project.id)
-  const lastCheck = params.lastChecks.get(project.id)
   if (
     previousJob?.abortController ||
     (previousJob && ACTIVE_JOB_STATUSES.has(previousJob.snapshot.status))
   ) {
     throw new Error('video_studio_job_already_running')
   }
+  const lastCheck = params.lastChecks.get(project.id)
   const renderId = randomUUID()
   const abortController = new AbortController()
   const entry: ActiveJobEntry = {
@@ -60,11 +77,9 @@ export async function startVerifiedProjectRender(params: {
       renderId,
       kind: 'render',
       engine: project.engine,
-      quality,
+      quality: generate3d ? 'draft' : quality,
       status: 'rendering',
-      ...(generate3d
-        ? { stageLabel: options.generation?.idea ? 'generate_research' : 'generate_idea' }
-        : { progressPercent: 0 }),
+      ...(generate3d ? { stageLabel: 'generate_research' } : { progressPercent: 0 }),
       checkResult: lastCheck,
       logLines: [],
       startedAt: Date.now()
@@ -129,51 +144,8 @@ export async function startVerifiedProjectRender(params: {
     )
   }
 
-  if (generate3d) {
-    entry.promise = prepareMotion3dProject({
-      project,
-      projectDir,
-      adapter,
-      deps: engineDeps,
-      trustStore,
-      locks,
-      tx,
-      signal: abortController.signal,
-      generation: options.generation,
-      stage: (stageLabel) => {
-        if (!abortController.signal.aborted) {
-          entry.snapshot = { ...entry.snapshot, stageLabel }
-          notify()
-        }
-      }
-    })
-      .then(async (prepared) => {
-        await trustStore.approveProjectExecution({
-          projectId: project.id,
-          projectDir,
-          trustState: 'approved-render',
-          inputFingerprint: prepared.inputFingerprint
-        })
-        const catalog = await params.getCatalog()
-        await catalog.update({
-          id: project.id,
-          changes: {
-            durationSeconds: prepared.project.durationSeconds,
-            workflowStage: 'production'
-          }
-        })
-        params.lastChecks.set(project.id, prepared.check)
-        await params.watchProject()
-        return (await launch(prepared.project, prepared.check)).render
-      })
-      .catch((error: unknown) => {
-        onFail(
-          error instanceof Error && /^video_studio_[a-z0-9_]+$/.test(error.message)
-            ? error
-            : new Error('video_studio_auto_3d_composition_failed', { cause: error })
-        )
-      })
-    notify()
+  if (generate3d || producerManual) {
+    runVideoProducerJob(params, entry, abortController, renderId, onFail)
     return entry.snapshot
   }
 

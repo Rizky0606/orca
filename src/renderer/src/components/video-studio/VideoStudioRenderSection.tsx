@@ -11,17 +11,18 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
-import { useTranslate, type Translate } from '@/i18n/use-translate'
+import { useTranslate } from '@/i18n/use-translate'
 import {
   VideoStudioRenderQualitySchema,
   type VideoStudioProject,
   type VideoStudioRenderQuality
 } from '../../../../shared/video-studio/video-studio-project'
-import type { VideoStudioRenderJobSnapshot } from '../../../../shared/video-studio/video-studio-rpc-contract'
 import type { VideoStudioProductionController } from './use-video-studio-production'
 import { mapAuto3dError } from './video-studio-production-errors'
 import { VideoStudioRenderReview } from './VideoStudioRenderReview'
 import { VideoStudioGenerationForm } from './VideoStudioGenerationForm'
+import { VideoStudioProducerDraftReview } from './VideoStudioProducerDraftReview'
+import { formatJobStage } from './video-studio-job-label'
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) {
@@ -31,42 +32,6 @@ function formatBytes(bytes: number): string {
     return `${(bytes / 1024).toFixed(1)} KB`
   }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-function formatJobStage(
-  t: Translate,
-  job: VideoStudioRenderJobSnapshot,
-  isRunning: boolean
-): string {
-  switch (job.stageLabel) {
-    case undefined:
-      return job.status
-    case 'generate_research':
-      return isRunning
-        ? t('videoStudio.generatingVideoResearch', 'Researching the video idea')
-        : job.status
-    case 'generate_idea':
-      return isRunning
-        ? t('videoStudio.generating3dIdea', 'Writing the idea and script')
-        : job.status
-    case 'generate_narration':
-      return isRunning ? t('videoStudio.generating3dNarration', 'Generating narration') : job.status
-    case 'generate_composition':
-      return isRunning
-        ? t('videoStudio.generating3dComposition', 'Building the 3D composition')
-        : job.status
-    case 'generate_check':
-      return isRunning
-        ? t('videoStudio.checking3dComposition', 'Checking the composition')
-        : job.status
-    case 'review':
-      return isRunning ? t('videoStudio.reviewInProgress', 'Checking rendered media') : job.status
-    default:
-      return t('videoStudio.jobStatusStage', '{{status}} · {{stage}}', {
-        status: job.status,
-        stage: job.stageLabel
-      })
-  }
 }
 
 export function VideoStudioRenderSection({
@@ -99,6 +64,9 @@ export function VideoStudioRenderSection({
     !production.checkResult.stale &&
     !production.composition?.checkStale
   const sortedRenders = [...project.renders].toReversed()
+  const latestProducer = project.renders.findLast(({ producer }) => producer)
+  const producerProject = Boolean(latestProducer || production.composition?.producerProject)
+  const draft = latestProducer?.producer?.kind === 'draft' ? latestProducer : undefined
 
   return (
     <div className="grid min-w-0 gap-4 border-t border-border pt-4">
@@ -106,6 +74,8 @@ export function VideoStudioRenderSection({
         <VideoStudioGenerationForm
           key={project.id}
           models={generationModels}
+          bots={production.composition?.producerBots}
+          vision={production.composition?.creativeVision}
           editableIdea={isEmptyProject}
           initialIdea={project.prompt.trim() || project.title}
           disabled={!engineReady || isRunning || production.busyAction !== null}
@@ -115,7 +85,7 @@ export function VideoStudioRenderSection({
         />
       ) : null}
       <div className="flex flex-wrap items-end gap-3 empty:hidden">
-        {!canGenerate3d ? (
+        {!canGenerate3d && !producerProject ? (
           <div className="grid min-w-36 gap-1.5">
             <Label htmlFor="vs-render-quality">{t('videoStudio.renderQuality', 'Quality')}</Label>
             <Select
@@ -172,13 +142,25 @@ export function VideoStudioRenderSection({
             type="button"
             disabled={!canRender}
             className="min-h-11 @lg:min-h-9"
-            onClick={() => production.startRender(quality)}
+            onClick={() => production.startRender(producerProject ? 'draft' : quality)}
           >
             <Film aria-hidden="true" className="size-4" />
-            {t('videoStudio.renderMp4', 'Render MP4')}
+            {producerProject
+              ? t('videoStudio.renderReviewDraft', 'Render review draft')
+              : t('videoStudio.renderMp4', 'Render MP4')}
           </Button>
         ) : null}
       </div>
+
+      {draft && !isRunning ? (
+        <VideoStudioProducerDraftReview
+          draft={draft}
+          fingerprint={production.composition?.currentInputFingerprint}
+          canRender={canRender}
+          onPlay={() => production.selectRender(draft.id)}
+          onApprove={() => production.startRender('delivery', { approveDraftRenderId: draft.id })}
+        />
+      ) : null}
 
       {canGenerate3d && (!isEmptyProject || !generationModels) ? (
         <p id="vs-generate-3d-description" className="text-xs text-muted-foreground">

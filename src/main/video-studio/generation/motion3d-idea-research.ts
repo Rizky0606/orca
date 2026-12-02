@@ -5,7 +5,7 @@ import type { VideoStudioGeneration } from '../../../shared/video-studio/video-s
 import { mapResearchSources } from '../../general-chat/research/general-chat-video-handoff-seeds'
 import { GeneralChatWebSearchService } from '../../general-chat/search/general-chat-web-search-service'
 import { syncResearchNotesMarkdown } from '../documents/video-studio-markdown-sync'
-import { requestRepairProposal, type RepairModel } from '../repair/video-studio-repair-provider'
+import { parseProducerJson, type VideoProducerRequest } from './video-producer-planning'
 import type { Motion3dResearchContext } from './motion3d-research-draft'
 
 const TopicSelection = z.strictObject({
@@ -19,7 +19,7 @@ const search = new GeneralChatWebSearchService()
 export async function researchMotion3dIdea(
   projectId: string,
   idea: NonNullable<VideoStudioGeneration['idea']>,
-  model: RepairModel,
+  request: VideoProducerRequest,
   signal: AbortSignal
 ): Promise<Motion3dResearchContext> {
   const find = (query: string, fetchTopPages: number) =>
@@ -38,8 +38,8 @@ export async function researchMotion3dIdea(
         )
       : null
   signal.throwIfAborted()
-  const selection = await requestRepairProposal(
-    model,
+  const selection = await request(
+    'research',
     [
       'Plan the research for a short educational video. Reply with a JSON object containing title, angle, and query.',
       'Keep the title under 90 characters, angle under 400, and the focused public web query under 240.',
@@ -52,18 +52,11 @@ export async function researchMotion3dIdea(
         discovery: discovery?.sources.map(({ title, snippet }) => ({ title, snippet }))
       })
     ].join('\n'),
-    2048,
     signal
   ).catch((cause: unknown) => {
     throw new Error('video_studio_auto_3d_model_failed', { cause })
   })
-  let chosen: z.infer<typeof TopicSelection>
-  try {
-    const json = selection.text.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]+?)\s*\x60{3}$/i, '$1')
-    chosen = TopicSelection.parse(JSON.parse(json))
-  } catch (cause) {
-    throw new Error('video_studio_auto_3d_plan_invalid', { cause })
-  }
+  const chosen = parseProducerJson(TopicSelection, selection)
   signal.throwIfAborted()
   const evidence = await find(chosen.query, 3)
   signal.throwIfAborted()
