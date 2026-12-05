@@ -2,6 +2,22 @@
   "schemaVersion": 3,
   "skills": [
     {
+      "name": "cari-tahu-hook-analogy",
+      "sourcePath": "skills/cari-tahu-hook-analogy",
+      "packageDigest": "6428abaadef7f9457f31dbadba67165dda761ad2d6c20514f961d56e63fc5285",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 3437,
+          "executable": false,
+          "classification": "text",
+          "exactSha256": "aeee3f6c89bf0ec5b49a53bcbb4fceb0e53393f7ab29b1631096d71b01d946e0",
+          "textNormalizedSha256": "aeee3f6c89bf0ec5b49a53bcbb4fceb0e53393f7ab29b1631096d71b01d946e0",
+          "identitySha256": "aeee3f6c89bf0ec5b49a53bcbb4fceb0e53393f7ab29b1631096d71b01d946e0"
+        }
+      ]
+    },
+    {
       "name": "jira-tickets",
       "sourcePath": "skills/jira-tickets",
       "packageDigest": "a29bad15c7a1ec6602748649220ddb3fbec3f488548bab0391c1d00e8d7f08b3",
@@ -36,16 +52,16 @@
     {
       "name": "motion-graphics-3d",
       "sourcePath": "skills/motion-graphics-3d",
-      "packageDigest": "8885850574c4a53d03de00afb53f199278baca759c15437b802caecf65f54a15",
+      "packageDigest": "71343aba3dd370bd20a6a7b00f286d861fbffcf5294e100f28ce38fb1ad9b434",
       "files": [
         {
           "path": "SKILL.md",
-          "size": 3744,
+          "size": 7970,
           "executable": false,
           "classification": "text",
-          "exactSha256": "e7ab21945b64ad74a0fc444579b8197fa782742d6b01b9d0d1a3c7409558481d",
-          "textNormalizedSha256": "e7ab21945b64ad74a0fc444579b8197fa782742d6b01b9d0d1a3c7409558481d",
-          "identitySha256": "e7ab21945b64ad74a0fc444579b8197fa782742d6b01b9d0d1a3c7409558481d"
+          "exactSha256": "f1ef49ba5a835df9c36fb8d98ad519ad44d994a5c3d6420397cb7ed80117ad63",
+          "textNormalizedSha256": "f1ef49ba5a835df9c36fb8d98ad519ad44d994a5c3d6420397cb7ed80117ad63",
+          "identitySha256": "f1ef49ba5a835df9c36fb8d98ad519ad44d994a5c3d6420397cb7ed80117ad63"
         }
       ]
     },

@@ -13,10 +13,8 @@ import {
 } from '../../../../bots/bot-chat-session'
 import { watchBotTurnEnds, type BotRunSend } from '../../../../bots/bot-run-turn-watch'
 import { newBotVideoProducerSessionId } from '../../../../bots/bot-video-producer-session-id'
-import {
-  videoProductionInstructions,
-  type VIDEO_PRODUCTION_ROLES
-} from '../../../../bots/bot-template-skills/video-production'
+import type { VIDEO_PRODUCTION_ROLES } from '../../../../bots/bot-template-skills/video-production'
+import { formatVideoProducerRolePrompt } from '../../../../video-studio/generation/video-producer-planning'
 import type { StructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-host'
 import type { OrcaRuntimeService } from '../../../orca-runtime'
 import { mintAgentSessionOperationId } from '../../../orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
@@ -130,7 +128,7 @@ export function createVideoProducerSession(
           stop.throwIfAborted()
           const watch = watchBotTurnEnds(host)
           dispose = watch.dispose
-          const text = `${videoProductionInstructions(role)}\n\n<stage-input>\n${prompt}\n</stage-input>`
+          const text = formatVideoProducerRolePrompt(role, prompt)
           let delivered: BotRunSend
           if (chat) {
             const { id } = chat

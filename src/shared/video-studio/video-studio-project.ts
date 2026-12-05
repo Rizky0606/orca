@@ -12,6 +12,13 @@ export type VideoStudioRenderQuality = z.infer<typeof VideoStudioRenderQualitySc
 
 export const VIDEO_STUDIO_FPS_OPTIONS = [24, 30, 60] as const
 
+const VideoStudioProducerQaRubricSchema = z.object({
+  actionLegibility: z.number().min(0).max(10),
+  subjectClarity: z.number().min(0).max(10),
+  subtitleContrast: z.number().min(0).max(10),
+  beatAlignment: z.number().min(0).max(10)
+})
+
 const VideoStudioProducerReviewSchema = z.object({
   kind: z.enum(['draft', 'final']),
   revision: z.string().regex(/^[a-f0-9]{64}$/),
@@ -25,6 +32,9 @@ const VideoStudioProducerReviewSchema = z.object({
       })
     )
     .max(24),
+  qaScore: z.number().min(0).max(10).optional(),
+  rubric: VideoStudioProducerQaRubricSchema.optional(),
+  revisionRounds: z.number().int().nonnegative().optional(),
   manualReason: z.string().optional()
 })
 

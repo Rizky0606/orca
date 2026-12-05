@@ -83,6 +83,9 @@ export type VideoStudioResearchSourceOrigin = z.infer<typeof VideoStudioResearch
 export const VideoStudioVerificationStatusSchema = z.enum(['verified', 'unverified', 'assumed'])
 export type VideoStudioVerificationStatus = z.infer<typeof VideoStudioVerificationStatusSchema>
 
+export const VideoStudioSourceQualityTierSchema = z.enum(['high', 'medium', 'low'])
+export type VideoStudioSourceQualityTier = z.infer<typeof VideoStudioSourceQualityTierSchema>
+
 export const VideoStudioResearchSourceSchema = z.object({
   id: z.string().trim().min(1).max(160),
   url: VideoStudioHttpUrlSchema,
@@ -92,7 +95,9 @@ export const VideoStudioResearchSourceSchema = z.object({
   accessedAt: z.number().nonnegative(),
   origin: VideoStudioResearchSourceOriginSchema,
   verificationStatus: VideoStudioVerificationStatusSchema,
-  claimIds: z.array(z.string().trim().min(1)).default([])
+  claimIds: z.array(z.string().trim().min(1)).default([]),
+  qualityTier: VideoStudioSourceQualityTierSchema.optional(),
+  qualityScore: z.number().min(0).max(1).optional()
 })
 export type VideoStudioResearchSource = z.infer<typeof VideoStudioResearchSourceSchema>
 

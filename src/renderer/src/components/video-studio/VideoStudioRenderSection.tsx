@@ -22,6 +22,7 @@ import { mapAuto3dError } from './video-studio-production-errors'
 import { VideoStudioRenderReview } from './VideoStudioRenderReview'
 import { VideoStudioGenerationForm } from './VideoStudioGenerationForm'
 import { VideoStudioProducerDraftReview } from './VideoStudioProducerDraftReview'
+import { VideoStudioStageCheckpoints } from './VideoStudioStageCheckpoints'
 import { formatJobStage } from './video-studio-job-label'
 
 function formatBytes(bytes: number): string {
@@ -151,6 +152,21 @@ export function VideoStudioRenderSection({
           </Button>
         ) : null}
       </div>
+
+      {production.composition?.generationStages?.length ? (
+        <VideoStudioStageCheckpoints
+          stages={production.composition.generationStages}
+          scriptScore={production.composition.scriptScore}
+          metricsSummary={production.composition.metricsSummary}
+          disabled={!engineReady || isRunning || production.busyAction !== null}
+          onResume={(resumeFromStage) =>
+            production.startRender('looks', {
+              generate3d: true,
+              generation: { resumeFromStage }
+            })
+          }
+        />
+      ) : null}
 
       {draft && !isRunning ? (
         <VideoStudioProducerDraftReview

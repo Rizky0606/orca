@@ -1,136 +1,212 @@
-import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { VideoStudioGeneration } from '../../../shared/video-studio/video-studio-generation-contract'
 import type { VideoEngineProcessDeps } from '../engines/video-render-engine'
-import { probeStoryboardAudioDuration } from '../video-studio-storyboard-narration'
 import type { Motion3dShot } from './motion3d-composition'
+import type { GeminiProducerVoice } from './gemini-producer-voice'
 import {
-  getGeminiNarrationCues,
-  resolveGeminiProducerVoice,
-  writeGeminiNarration
-} from './gemini-producer-voice'
-import { parseProducerNarrationCues } from './producer-narration-cues'
+  computeNarrationCacheKey,
+  GeminiDailyQuotaTracker,
+  loadProducerTtsConfig,
+  readNarrationCache,
+  resolveDesiredTtsChain,
+  writeNarrationCache,
+  type NarrationProviderId,
+  type ProducerTtsConfig
+} from './producer-narration-cache'
+import {
+  buildNarrationProviders,
+  isFallbackableTtsError,
+  shouldUseGeminiForScene,
+  type NarrationProvider
+} from './producer-narration-chain'
 import type { ProducerScript, ProducerShot } from './video-producer-planning'
 
-export type GeneratedShot = ProducerShot & Motion3dShot
+export type GeneratedShot = ProducerShot &
+  Motion3dShot & {
+    narrationProvider?: NarrationProviderId
+    narrationCached?: boolean
+  }
+
+export type ResolvedProducerVoiceChain = {
+  provider: NarrationProviderId
+  providers: NarrationProvider[]
+  config: ProducerTtsConfig
+  cacheDir?: string
+  quotaTracker: GeminiDailyQuotaTracker
+}
+
+export type NarrationShotLogEntry = {
+  sceneIndex: number
+  provider: NarrationProviderId
+  cached: boolean
+  fallbackFrom?: { provider: NarrationProviderId; reason: string }[]
+}
 
 export async function resolveProducerVoice(
   deps: VideoEngineProcessDeps,
-  narration?: VideoStudioGeneration['narration']
-) {
-  if (narration?.provider === 'gemini') {
-    return resolveGeminiProducerVoice(deps, narration.voice ?? 'Charon')
+  narration?: VideoStudioGeneration['narration'],
+  options?: {
+    projectDir?: string
+    cacheDir?: string
+    providersOverride?: Partial<Record<NarrationProviderId, NarrationProvider>>
+    configOverride?: ProducerTtsConfig
+    quotaTracker?: GeminiDailyQuotaTracker
   }
-  const program = await deps.resolveCommand('edge-tts')
-  if (!program) {
-    throw new Error('video_studio_auto_3d_voice_missing')
+): Promise<ResolvedProducerVoiceChain> {
+  const config = options?.configOverride ?? (await loadProducerTtsConfig(options?.projectDir))
+  const cacheDir =
+    options?.cacheDir ??
+    process.env.ORCA_VIDEO_STUDIO_TTS_CACHE_DIR?.trim() ??
+    (options?.projectDir ? join(options.projectDir, '.orca', 'tts-cache') : undefined)
+  const quotaTracker =
+    options?.quotaTracker ??
+    new GeminiDailyQuotaTracker(
+      cacheDir ? join(cacheDir, 'gemini-quota.json') : undefined,
+      config.gemini.dailyQuotaLimit
+    )
+  const geminiVoice: GeminiProducerVoice | undefined =
+    narration?.provider === 'gemini' ? (narration.voice ?? 'Charon') : undefined
+  const allProviders = {
+    ...buildNarrationProviders({ deps, config, quotaTracker, geminiVoice }),
+    ...options?.providersOverride
   }
-  return { provider: 'edge' as const, program }
+  const desiredChain = resolveDesiredTtsChain(config, narration)
+  const available: NarrationProvider[] = []
+  let firstError: string | undefined
+
+  for (const id of desiredChain) {
+    const provider = allProviders[id]
+    if (!provider) {
+      continue
+    }
+    const probe = await provider.probe()
+    if (probe.available) {
+      available.push(provider)
+    } else if (!firstError && probe.reason) {
+      firstError = probe.reason
+    }
+  }
+
+  if (available.length === 0) {
+    throw new Error(firstError ?? 'video_studio_auto_3d_voice_missing')
+  }
+
+  return {
+    provider: available[0]!.id,
+    providers: available,
+    config,
+    cacheDir,
+    quotaTracker
+  }
 }
 
 export async function generateProducerNarration(params: {
   directory: string
   plan: ProducerScript
   fps: number
-  voice: Awaited<ReturnType<typeof resolveProducerVoice>>
+  voice: ResolvedProducerVoiceChain
   ffmpeg: string
   deps: VideoEngineProcessDeps
   signal: AbortSignal
-}) {
-  const { directory, plan, fps, voice, ffmpeg, deps, signal } = params
-  const input = join(directory, 'narration.txt')
-  const subtitles = join(directory, 'narration.srt')
+  onLog?: (line: string) => void
+  onShotSynthesized?: (entry: NarrationShotLogEntry) => void
+}): Promise<GeneratedShot[]> {
+  const { directory, plan, fps, voice, ffmpeg, signal, onLog, onShotSynthesized } = params
   const shots: GeneratedShot[] = []
+
   for (const [index, shot] of plan.shots.entries()) {
     signal.throwIfAborted()
-    const audioExtension = voice.provider === 'gemini' ? 'wav' : 'mp3'
-    const audio = `assets/audio/scene-${index + 1}.${audioExtension}`
-    const audioPath = join(directory, audio)
-    if (voice.provider === 'gemini') {
-      await writeGeminiNarration({
+    const eligibleProviders = voice.providers.filter((provider) => {
+      if (!provider.supportsLanguage(plan.language)) {
+        return false
+      }
+      if (
+        provider.id === 'gemini' &&
+        !shouldUseGeminiForScene(voice.config.gemini.selectiveMode, index, plan.shots.length)
+      ) {
+        return false
+      }
+      return true
+    })
+    const candidates = eligibleProviders.length > 0 ? eligibleProviders : voice.providers
+    const fallbacks: { provider: NarrationProviderId; reason: string }[] = []
+    let synthesized: Awaited<ReturnType<NarrationProvider['synthesize']>> | undefined
+    let lastError: unknown
+
+    for (const provider of candidates) {
+      signal.throwIfAborted()
+      const cacheKey = computeNarrationCacheKey({
         text: shot.narration,
         language: plan.language,
-        voice: voice.voice,
-        output: audioPath,
-        signal
+        provider: provider.id,
+        providerParams: provider.cacheParams(plan.language)
       })
-    } else {
-      await writeFile(input, shot.narration, 'utf8')
-      const result = await deps.runProcess({
-        program: voice.program,
-        args: [
-          '--voice',
-          plan.language === 'id' ? 'id-ID-GadisNeural' : 'en-US-AriaNeural',
-          '--file',
-          input,
-          '--write-media',
-          audioPath,
-          '--write-subtitles',
-          subtitles
-        ],
-        timeoutMs: 60_000,
-        signal
-      })
-      if (result.code !== 0 || result.timedOut) {
-        throw new Error('video_studio_auto_3d_voice_failed')
+      const cached = await readNarrationCache(voice.cacheDir, cacheKey, directory, index)
+      if (cached) {
+        synthesized = cached
+        break
+      }
+      try {
+        const fresh = await provider.synthesize(shot.narration, {
+          language: plan.language,
+          directory,
+          sceneIndex: index,
+          totalScenes: plan.shots.length,
+          ffmpeg,
+          signal
+        })
+        await writeNarrationCache(
+          voice.cacheDir,
+          cacheKey,
+          join(directory, fresh.audioRelativePath),
+          {
+            provider: fresh.provider,
+            audioExtension: fresh.audioExtension,
+            audioSeconds: fresh.audioSeconds,
+            cues: fresh.cues
+          }
+        )
+        synthesized = fresh
+        break
+      } catch (error) {
+        signal.throwIfAborted()
+        lastError = error
+        const reason = error instanceof Error ? error.message : String(error)
+        fallbacks.push({ provider: provider.id, reason })
+        if (!isFallbackableTtsError(error)) {
+          throw error
+        }
       }
     }
-    const fullDuration = await probeStoryboardAudioDuration(directory, audio, deps)
-    const scan = await deps.runProcess({
-      program: ffmpeg,
-      args: [
-        '-nostdin',
-        '-hide_banner',
-        '-protocol_whitelist',
-        'file',
-        '-f',
-        audioExtension,
-        '-i',
-        audioPath,
-        '-af',
-        'silencedetect=n=-50dB:d=0.3',
-        '-f',
-        'null',
-        '-'
-      ],
-      timeoutMs: 10_000,
-      signal
-    })
-    const tail = [
-      ...scan.stderr.matchAll(/silence_start: ([\d.]+)\r?\n[^\r\n]*silence_end: ([\d.]+)/g)
-    ].at(-1)
-    const tailStart = Number(tail?.[1])
-    const tailEnd = Number(tail?.[2])
-    const audioSeconds =
-      scan.code === 0 && tailStart > 0.3 && Math.abs(tailEnd - fullDuration) < 0.12
-        ? Math.min(fullDuration, tailStart + 0.15)
-        : fullDuration
-    const captions =
-      voice.provider === 'gemini'
-        ? await getGeminiNarrationCues({
-            voice,
-            text: shot.narration,
-            language: plan.language,
-            audio: audioPath,
-            duration: audioSeconds,
-            directory,
-            ffmpeg,
-            deps,
-            signal
-          })
-        : parseProducerNarrationCues(await readFile(subtitles, 'utf8'), audioSeconds)
+
+    if (!synthesized) {
+      if (lastError instanceof Error && lastError.message.startsWith('video_studio_')) {
+        throw lastError
+      }
+      throw new Error('video_studio_auto_3d_voice_failed', { cause: lastError })
+    }
+
+    const logEntry: NarrationShotLogEntry = {
+      sceneIndex: index,
+      provider: synthesized.provider,
+      cached: synthesized.cached,
+      ...(fallbacks.length ? { fallbackFrom: fallbacks } : {})
+    }
+    onShotSynthesized?.(logEntry)
+    onLog?.(
+      `[narration] scene-${index + 1}: provider=${synthesized.provider}${synthesized.cached ? ' (cached)' : ''}${fallbacks.length ? ` fallbackFrom=${fallbacks.map((f) => `${f.provider}:${f.reason}`).join(',')}` : ''}`
+    )
+
     shots.push({
       ...shot,
-      audioSeconds,
-      audioExtension,
-      captions,
-      durationSeconds: Math.ceil((audioSeconds + 0.3) * fps) / fps
+      audioSeconds: synthesized.audioSeconds,
+      audioExtension: synthesized.audioExtension,
+      captions: synthesized.cues,
+      durationSeconds: Math.ceil((synthesized.audioSeconds + 0.3) * fps) / fps,
+      narrationProvider: synthesized.provider,
+      narrationCached: synthesized.cached
     })
   }
-  const scratch =
-    voice.provider === 'edge'
-      ? [input, subtitles]
-      : [join(directory, 'whisper-narration.wav'), join(directory, 'whisper-narration.json')]
-  await Promise.all(scratch.map((path) => rm(path)))
+
   return shots
 }

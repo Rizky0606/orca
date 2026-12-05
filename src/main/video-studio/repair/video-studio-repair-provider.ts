@@ -110,14 +110,44 @@ function requestFailure(deadline: AbortSignal, cancellation?: AbortSignal): Erro
   return new Error('Repair provider request failed')
 }
 
+export class RepairProviderHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly retryAfterMs?: number
+  ) {
+    super(`Repair provider returned HTTP ${status}`)
+    this.name = 'RepairProviderHttpError'
+  }
+}
+
+export type RepairProposalOptions = {
+  temperature?: number
+}
+
+function parseRetryAfterMs(header: string | null): number | undefined {
+  if (!header) {
+    return undefined
+  }
+  const trimmed = header.trim()
+  if (/^\d+$/.test(trimmed)) {
+    return Math.min(120_000, Math.max(0, Number(trimmed) * 1000))
+  }
+  const timestamp = Date.parse(trimmed)
+  if (Number.isFinite(timestamp)) {
+    return Math.min(120_000, Math.max(0, timestamp - Date.now()))
+  }
+  return undefined
+}
+
 export async function requestRepairProposal(
   model: RepairModel,
   prompt: string,
   outputTokens: number,
-  cancellation?: AbortSignal
+  cancellation?: AbortSignal,
+  options?: RepairProposalOptions
 ): Promise<{ text: string; usage: RepairUsage }> {
   validateRequestLimits(prompt, outputTokens)
-  return requestModelCompletion(model, prompt, outputTokens, cancellation)
+  return requestModelCompletion(model, prompt, outputTokens, cancellation, options)
 }
 
 export type RepairVisionPart =
@@ -139,7 +169,8 @@ async function requestModelCompletion(
   model: RepairModel,
   content: string | RepairVisionPart[],
   outputTokens: number,
-  cancellation?: AbortSignal
+  cancellation?: AbortSignal,
+  options?: RepairProposalOptions
 ): Promise<{ text: string; usage: RepairUsage }> {
   const result = RepairModelSchema.safeParse(model)
   if (!result.success) {
@@ -147,13 +178,22 @@ async function requestModelCompletion(
   }
   const config = result.data
   const vision = typeof content !== 'string'
-  const body = JSON.stringify({
+  const payload: Record<string, unknown> = {
     model: config.id,
     messages: [{ role: 'user', content }],
     [config.tokenLimitParameter]: outputTokens,
     n: 1,
     stream: false
-  })
+  }
+  if (
+    options?.temperature !== undefined &&
+    Number.isFinite(options.temperature) &&
+    options.temperature >= 0 &&
+    options.temperature <= 2
+  ) {
+    payload.temperature = options.temperature
+  }
+  const body = JSON.stringify(payload)
   if (vision && Buffer.byteLength(body, 'utf8') > MAX_VISION_REQUEST_BYTES) {
     throw new Error('Vision provider request exceeds its size limit')
   }
@@ -187,8 +227,9 @@ async function requestModelCompletion(
     throw requestFailure(deadline, cancellation)
   }
   if (!response.ok) {
+    const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
     void response.body?.cancel().catch(() => undefined)
-    throw new Error(`Repair provider returned HTTP ${response.status}`)
+    throw new RepairProviderHttpError(response.status, retryAfterMs)
   }
 
   let data: unknown

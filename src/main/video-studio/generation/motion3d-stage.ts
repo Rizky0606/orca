@@ -1,26 +1,35 @@
+import { escapeHtml } from '../video-studio-document-seeds'
 import {
   GeneratedSceneMotionSchema,
   generatedVideoAssetPath,
   type GeneratedSceneMotion
 } from './motion3d-assets'
 import type { Motion3dOpenMotionPreset } from './motion3d-openmotion-preset'
+import { STAGE_EDITORIAL_RUNTIME_SOURCE } from './motion3d-stage-editorial-runtime'
 import { STAGE_SCENE_SOURCE } from './motion3d-stage-scene'
 import {
   indexScenePlacements,
   placedInstanceId,
   resolveScenePlacement
 } from './motion3d-stage-spec'
+import type { Motion3dVisualDefaults } from './motion3d-visual-style'
 
 export function buildGeneratedMotion3dStage(
-  shots: readonly { start: number; duration: number; motion: GeneratedSceneMotion | null }[],
+  shots: readonly {
+    start: number
+    duration: number
+    motion: GeneratedSceneMotion | null
+    beatMotionSpeed?: number
+  }[],
   preset?: Motion3dOpenMotionPreset,
-  fps?: number
+  fps?: number,
+  visualDefaults?: Motion3dVisualDefaults
 ): string {
   if (fps !== undefined && (!Number.isInteger(fps) || fps < 1)) {
     throw new Error('Invalid procedural scene frame rate')
   }
   const paths = new Map<string, string>()
-  const timedMotions = shots.map(({ start, duration, motion }) => {
+  const timedMotions = shots.map(({ start, duration, motion, beatMotionSpeed }) => {
     if (!Number.isFinite(start) || start < 0 || !Number.isFinite(duration) || duration <= 0) {
       throw new Error('Invalid procedural scene timing')
     }
@@ -33,7 +42,8 @@ export function buildGeneratedMotion3dStage(
     if (!motion) {
       return { first, last, span, motion: null }
     }
-    const { assets, camera, tracks, world } = GeneratedSceneMotionSchema.parse(motion)
+    const { assets, camera, tracks, world, motionSpeed, flowStreams, callouts } =
+      GeneratedSceneMotionSchema.parse(motion)
     for (const { assetId } of assets) {
       if (!paths.has(assetId)) {
         paths.set(assetId, generatedVideoAssetPath(assetId))
@@ -41,18 +51,18 @@ export function buildGeneratedMotion3dStage(
     }
     const placed = indexScenePlacements(assets)
     const lanes = tracks.map(({ target, property, axis, keyframes }) => {
+      const frames = keyframes.map((frame) => ({ ...frame }))
       if (fps !== undefined) {
-        // The last keyframe wins when several authored times land on the same frame.
         let count = 0
-        for (const frame of keyframes) {
+        for (const frame of frames) {
           frame.at = Math.round(frame.at * span)
-          if (count > 0 && keyframes[count - 1].at === frame.at) {
-            keyframes[count - 1] = frame
+          if (count > 0 && frames[count - 1]!.at === frame.at) {
+            frames[count - 1] = frame
           } else {
-            keyframes[count++] = frame
+            frames[count++] = frame
           }
         }
-        keyframes.length = count
+        frames.length = count
       }
       return {
         target:
@@ -64,12 +74,29 @@ export function buildGeneratedMotion3dStage(
               },
         property,
         axis,
-        keyframes
+        keyframes: frames
       }
     })
-    return { first, last, span, motion: { assets, camera, tracks: lanes, world } }
+    return {
+      first,
+      last,
+      span,
+      motionSpeed: (motionSpeed ?? beatMotionSpeed ?? 1) * (preset?.motionSpeed ?? 1),
+      motion: {
+        assets,
+        camera,
+        tracks: lanes,
+        world,
+        ...(flowStreams?.length ? { flowStreams } : {}),
+        ...(callouts?.length
+          ? { callouts: callouts.map((c) => ({ ...c, label: escapeHtml(c.label) })) }
+          : {})
+      }
+    }
   })
-  const { cameraSweepDegrees = 0, motionSpeed = 1 } = preset ?? {}
+  const { cameraSweepDegrees = 0 } = preset ?? {}
+  const defaultWorld = visualDefaults ?? null
+  const draftMode = visualDefaults?.draftMode === true
   return `import * as THREE from './assets/vendor/three.module.min.js'
 
 const canvas = document.getElementById('motion-stage')
@@ -78,7 +105,8 @@ const files = ${JSON.stringify([...paths])}
 const frameRate = ${fps ?? 'null'}
 const aspect = canvas.width / canvas.height
 const sweep = ${cameraSweepDegrees} * Math.PI / 180
-const motionSpeed = ${motionSpeed}
+const defaultWorld = ${JSON.stringify(defaultWorld)}
+const draftMode = ${JSON.stringify(draftMode)}
 const vertical = new THREE.Vector3(0, 1, 0)
 const scene = new THREE.Scene()
 let renderer
@@ -88,6 +116,39 @@ let latestTimestamp = window.__hfThreeTime ?? 0
 let lastTimestamp
 
 ${STAGE_SCENE_SOURCE}
+${STAGE_EDITORIAL_RUNTIME_SOURCE}
+
+function applyEasing(t, ease) {
+  if (ease === 'easeIn') return t * t
+  if (ease === 'easeOut') return 1 - (1 - t) ** 2
+  if (ease === 'easeInOut') return t * t * (3 - 2 * t)
+  return t
+}
+
+function applyCameraPreset(camera, basePosition, cameraTarget, baseFov, camPreset, progress) {
+  if (!camPreset) return
+  const t = applyEasing(progress, camPreset.ease ?? 'easeInOut')
+  const amount = camPreset.amount ?? 0.35
+  if (camPreset.type === 'dolly-in') {
+    camera.position.lerpVectors(basePosition, cameraTarget, Math.min(0.65, amount * 0.5) * t)
+  } else if (camPreset.type === 'pull-back') {
+    const away = basePosition.clone().sub(cameraTarget).multiplyScalar(1 + amount * 0.5 * t).add(cameraTarget)
+    camera.position.copy(away)
+  } else if (camPreset.type === 'orbit') {
+    const rad = ((camPreset.angleDegrees ?? 28) * Math.PI) / 180
+    camera.position.copy(basePosition).sub(cameraTarget).applyAxisAngle(vertical, rad * (t - 0.5)).add(cameraTarget)
+  } else if (camPreset.type === 'top-down-reveal') {
+    const high = basePosition.clone()
+    high.y += Math.max(2, amount * 6)
+    camera.position.lerpVectors(high, basePosition, t)
+  } else if (camPreset.type === 'rack-focus' && camera.isPerspectiveCamera) {
+    const targetFov = Math.max(16, Math.min(80, baseFov - amount * 10 * t))
+    if (camera.fov !== targetFov) {
+      camera.fov = targetFov
+      camera.updateProjectionMatrix()
+    }
+  }
+}
 
 function trackSetter(target, property, axis, assets, cameraPosition, cameraTarget, camera) {
   if (target === 'camera') {
@@ -136,23 +197,21 @@ function trackSetter(target, property, axis, assets, cameraPosition, cameraTarge
   return (value) => { object[property][axis] = value + offset }
 }
 
-function sample(keyframes, progress) {
+function sample(keyframes, progress, speed) {
   if (progress <= keyframes[0].at) return keyframes[0].value
   for (let i = 1; i < keyframes.length; i += 1) {
     const next = keyframes[i]
     if (progress > next.at) continue
     const previous = keyframes[i - 1]
     if (previous.value === next.value) return next.value
-    let t = ((progress - previous.at) / (next.at - previous.at)) ** (1 / motionSpeed)
-    if (next.ease === 'easeIn') t *= t
-    if (next.ease === 'easeOut') t = 1 - (1 - t) ** 2
-    if (next.ease === 'easeInOut') t = t * t * (3 - 2 * t)
+    const raw = (progress - previous.at) / (next.at - previous.at)
+    const t = applyEasing(raw ** (1 / (speed || 1)), next.ease)
     return THREE.MathUtils.lerp(previous.value, next.value, t)
   }
   return keyframes[keyframes.length - 1].value
 }
 
-function buildView({ assets: placements, camera: framing, tracks, world }, descriptors) {
+function buildView({ assets: placements, camera: framing, tracks, world, flowStreams, callouts }, speed, descriptors) {
   const root = new THREE.Group()
   const animated = new Map()
   for (const { target, property } of tracks) {
@@ -167,25 +226,29 @@ function buildView({ assets: placements, camera: framing, tracks, world }, descr
   const updateSections = []
   for (const placement of placements) {
     const { assetId, instanceId = assetId } = placement
-    const asset = buildAsset(descriptors.get(assetId), placement, animated.get(instanceId), updateSections)
+    const asset = buildAsset(descriptors.get(assetId), placement, animated.get(instanceId), updateSections, world)
     assets.set(instanceId, asset)
     root.add(asset.root)
   }
   const halfHeight = framing.orthographicSize / 2
+  const baseFov = framing.fov ?? 33
   const camera = framing.orthographicSize === undefined
-    ? new THREE.PerspectiveCamera(framing.fov ?? 33, aspect, 0.05, 250)
+    ? new THREE.PerspectiveCamera(baseFov, aspect, 0.05, 250)
     : new THREE.OrthographicCamera(-halfHeight * aspect, halfHeight * aspect, halfHeight, -halfHeight, 0.05, 250)
   const cameraPosition = new THREE.Vector3(...framing.position)
   const cameraTarget = new THREE.Vector3(...framing.target)
   const lanes = tracks.map(({ target, property, axis, keyframes }) => ({
     set: trackSetter(target, property, axis, assets, cameraPosition, cameraTarget, camera), keyframes
   }))
+  const streamUpdaters = buildFlowStreams(flowStreams, root)
   return {
-    root, camera, world,
+    root, camera, world, assets, callouts,
     update(cursor, progress) {
-      for (const { set, keyframes } of lanes) set(sample(keyframes, cursor))
+      for (const { set, keyframes } of lanes) set(sample(keyframes, cursor, speed))
+      for (const upd of streamUpdaters) upd(progress)
       for (const updateSection of updateSections) updateSection()
       camera.position.copy(cameraPosition)
+      applyCameraPreset(camera, cameraPosition, cameraTarget, baseFov, framing.preset, progress)
       if (sweep !== 0) {
         camera.position.sub(cameraTarget).applyAxisAngle(vertical, sweep * (progress - 0.5)).add(cameraTarget)
       }
@@ -212,11 +275,15 @@ export function renderAt(timestamp) {
     activeView = view
   }
   canvas.style.visibility = view ? 'visible' : 'hidden'
-  if (!view) return
+  if (!view) {
+    clearCalloutLayer()
+    return
+  }
   const localTime = time - shot.first
   const progress = shot.span === 0 ? 0 : THREE.MathUtils.clamp(localTime / shot.span, 0, 1)
   view.update(frameRate === null ? progress : localTime, progress)
   renderer.render(scene, view.camera)
+  updateEditorialCallouts(view, progress, index)
 }
 
 export const ready = (async () => {
@@ -228,7 +295,7 @@ export const ready = (async () => {
     return [id, asset]
   })))
   if (descriptors.size) renderer = setupRenderer()
-  views = shots.map(({ motion }) => motion ? buildView(motion, descriptors) : null)
+  views = shots.map(({ motion, motionSpeed }) => motion ? buildView(motion, motionSpeed, descriptors) : null)
   renderAt(latestTimestamp)
 })()
 

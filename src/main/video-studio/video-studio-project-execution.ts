@@ -9,7 +9,13 @@ import type { VideoEngineCheckResult } from '../../shared/video-studio/video-stu
 import { computeCompositionDrift } from './documents/video-studio-composition-drift'
 import { computeProjectInputFingerprint } from './engines/project-input-fingerprint'
 import type { VideoEngineAdapter } from './engines/video-render-engine'
+import { summarizeVideoProjectMetrics } from './generation/motion3d-metrics-summary'
 import { inspectMotion3dResearchDraft } from './generation/motion3d-research-draft'
+import {
+  readScriptScoreFromCheckpoints,
+  readStageManifest,
+  summarizeStageManifest
+} from './generation/motion3d-stage-checkpoints'
 import { isVideoProducerProject } from './generation/video-producer-review-gate'
 import { getBuiltinStylePreset } from './style/builtin-style-presets'
 import type { VideoStudioStyleStore } from './style/video-studio-style-store'
@@ -20,7 +26,15 @@ import type { ActiveJobEntry } from './video-studio-job-state'
 import { canonicalRealpath, isWithinCanonicalRoot } from './video-studio-path-containment'
 import type { VideoStudioTrustStore } from './video-studio-trust-store'
 
-const SKIP_SCAN_DIRS = new Set(['.git', 'node_modules', '.orca', '.hyperframes', 'renders'])
+const SKIP_SCAN_DIRS = new Set([
+  '.git',
+  'node_modules',
+  '.orca',
+  '.hyperframes',
+  'renders',
+  'stages',
+  'metrics'
+])
 const EXECUTABLE_EXTS = new Set(['.html', '.htm', '.js', '.mjs', '.cjs', '.css', '.svg'])
 const EXECUTABLE_CONFIGS = new Set([
   'hyperframes.json',
@@ -221,6 +235,20 @@ export async function refreshVideoStudioCompositionState(params: {
   }
   if (project?.engine === 'hyperframes') {
     detailed.state.generationModels = motion3dModelIdsFromHost()
+    const stageManifest = await readStageManifest(projectDir)
+    const stageSummary = summarizeStageManifest(stageManifest)
+    if (stageSummary?.length) {
+      detailed.state.generationStages = stageSummary
+      detailed.state.canResume3d = true
+      const scriptScore = await readScriptScoreFromCheckpoints(projectDir)
+      if (scriptScore) {
+        detailed.state.scriptScore = scriptScore
+      }
+      const metricsSummary = await summarizeVideoProjectMetrics(projectDir)
+      if (metricsSummary) {
+        detailed.state.metricsSummary = metricsSummary
+      }
+    }
   }
   return detailed.state
 }

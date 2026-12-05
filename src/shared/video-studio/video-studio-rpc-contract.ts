@@ -1,5 +1,10 @@
 import * as z from 'zod'
 import {
+  VideoStudioProjectMetricsSummarySchema,
+  VideoStudioScriptScoreSummarySchema,
+  VideoStudioStageCheckpointSummarySchema
+} from './video-studio-generation-contract'
+import {
   VideoStudioEngineSchema,
   VideoStudioProjectFields,
   VideoStudioProjectId,
@@ -107,6 +112,10 @@ export const VideoStudioCompositionStateSchema = z.object({
   currentInputFingerprint: z.string().optional(),
   canGenerate3dFromResearch: z.boolean().optional(),
   canGenerate3dFromDraft: z.boolean().optional(),
+  canResume3d: z.boolean().optional(),
+  generationStages: z.array(VideoStudioStageCheckpointSummarySchema).optional(),
+  scriptScore: VideoStudioScriptScoreSummarySchema.optional(),
+  metricsSummary: VideoStudioProjectMetricsSummarySchema.optional(),
   producerProject: z.boolean().optional(),
   generationModels: z.array(z.string()).optional(),
   producerBots: z.array(z.object({ id: z.string(), name: z.string() })).optional(),

@@ -1,0 +1,174 @@
+import type {
+  Motion3dGenerationStage,
+  VideoStudioGeneration
+} from '../../../../shared/video-studio/video-studio-generation-contract'
+import type { VideoStudioProject } from '../../../../shared/video-studio/video-studio-project'
+import { probeRemotionSceneRuntime } from '../../engines/remotion-scene-runtime'
+import type { VideoEngineProcessDeps } from '../../engines/video-render-engine'
+import { researchMotion3dIdea } from '../motion3d-idea-research'
+import type { Motion3dResearchContext, Motion3dResearchDraft } from '../motion3d-research-draft'
+import type { StageCheckpointStore } from '../motion3d-stage-checkpoints'
+import { runCheckpointedStage, StageCheckpointSchemas } from '../motion3d-stage-runner'
+import {
+  directProducerVideo,
+  type ProducerScript,
+  type VideoProducerRequest
+} from '../video-producer-planning'
+import {
+  analyzeVideoProducerReferences,
+  type VideoProducerReferenceAnalysis
+} from '../video-producer-reference'
+import { designProducerAnalogy, type AnalogyDesign } from './analogy-designer'
+import { writeAndCritiqueBeatScript, type BeatScriptStageOutput } from './beat-script-engine'
+
+export type Motion3dStoryPipelineResult = {
+  referenceAnalysis?: VideoProducerReferenceAnalysis[]
+  newResearch?: Motion3dResearchContext
+  context: Motion3dResearchContext
+  analogy: AnalogyDesign
+  scriptStage: BeatScriptStageOutput
+  remotionAvailable: boolean
+  plan: ProducerScript
+}
+
+export async function runMotion3dStoryPipeline(params: {
+  project: VideoStudioProject
+  projectDir: string
+  generation?: VideoStudioGeneration
+  research: Motion3dResearchDraft | null
+  request: VideoProducerRequest
+  deps: VideoEngineProcessDeps
+  checkpoints: StageCheckpointStore
+  stage: (step: Motion3dGenerationStage) => void
+  onLog?: (line: string) => void
+  signal: AbortSignal
+}): Promise<Motion3dStoryPipelineResult> {
+  const {
+    project,
+    projectDir,
+    generation,
+    research,
+    request,
+    deps,
+    checkpoints,
+    stage,
+    onLog,
+    signal
+  } = params
+
+  const references = generation?.references
+  const referenceAnalysis = references
+    ? await runCheckpointedStage({
+        checkpoints,
+        stage: 'generate_reference',
+        input: { references },
+        schema: StageCheckpointSchemas.references,
+        onStage: stage,
+        onLog,
+        execute: () => analyzeVideoProducerReferences(references, deps, signal)
+      })
+    : undefined
+
+  const ideaInput = generation?.idea ?? {
+    mode: 'manual' as const,
+    text: project.prompt.trim() || project.title
+  }
+  const newResearch = research
+    ? undefined
+    : await runCheckpointedStage({
+        checkpoints,
+        stage: 'generate_research',
+        input: { projectId: project.id, idea: ideaInput },
+        schema: StageCheckpointSchemas.research,
+        onStage: stage,
+        onLog,
+        execute: () => researchMotion3dIdea(project.id, ideaInput, request, signal, { projectDir })
+      })
+  const context = newResearch ?? research?.context
+  if (!context?.sources.length) {
+    throw new Error('video_studio_auto_3d_research_failed')
+  }
+
+  const analogy = await runCheckpointedStage({
+    checkpoints,
+    stage: 'generate_analogy',
+    input: { title: project.title, context },
+    schema: StageCheckpointSchemas.analogy,
+    onStage: stage,
+    onLog,
+    execute: () =>
+      designProducerAnalogy({
+        request,
+        title: project.title,
+        research: context,
+        signal
+      })
+  })
+
+  const scriptStage = await runCheckpointedStage({
+    checkpoints,
+    stage: 'generate_script',
+    input: {
+      title: project.title,
+      durationSeconds: project.durationSeconds,
+      analogy,
+      context
+    },
+    schema: StageCheckpointSchemas.script,
+    onStage: stage,
+    onLog,
+    execute: async () => {
+      const result = await writeAndCritiqueBeatScript({
+        request,
+        title: project.title,
+        targetSeconds: project.durationSeconds,
+        analogy,
+        research: context,
+        signal
+      })
+      onLog?.(
+        `[script-critic] avg=${result.review.average} min=${result.review.minScore} style=${result.script.style} rounds=${result.rounds}`
+      )
+      return result
+    }
+  })
+
+  const remotion = await probeRemotionSceneRuntime(deps)
+  const plan = await runCheckpointedStage({
+    checkpoints,
+    stage: 'generate_idea',
+    input: {
+      title: project.title,
+      durationSeconds: project.durationSeconds,
+      context,
+      analogy,
+      beatScript: scriptStage.script,
+      referenceAnalysis,
+      remotionAvailable: remotion.available
+    },
+    schema: StageCheckpointSchemas.idea,
+    onStage: stage,
+    onLog,
+    execute: () =>
+      directProducerVideo({
+        request,
+        project,
+        research: context,
+        analogy,
+        beatScript: scriptStage.script,
+        references: referenceAnalysis,
+        remotionAvailable: remotion.available,
+        signal
+      })
+  })
+
+  return {
+    referenceAnalysis,
+    newResearch,
+    context,
+    analogy,
+    scriptStage,
+    remotionAvailable: remotion.available,
+    plan
+  }
+}

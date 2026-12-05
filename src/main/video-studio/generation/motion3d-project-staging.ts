@@ -104,18 +104,40 @@ export async function installStagedMotion3dProject(params: {
   projectDir: string
   project: VideoStudioProject
   research: Motion3dResearchDraft | null
+  resumed?: boolean
   generatedFiles: string[]
   trustStore: VideoStudioTrustStore
   locks: VideoStudioLockCoordinator
   tx: VideoStudioTransactionCoordinator
   signal: AbortSignal
 }): Promise<void> {
-  const { staged, projectDir, project, research, trustStore, locks, tx, signal } = params
+  const { staged, projectDir, project, research, resumed, trustStore, locks, tx, signal } = params
   signal.throwIfAborted()
   if (!research) {
     const live = await inspectEmptyMotion3dProject(projectDir)
     if (!live) {
-      throw new Error('video_studio_auto_3d_existing_files')
+      if (!resumed) {
+        throw new Error('video_studio_auto_3d_existing_files')
+      }
+      await locks.withProjectLock(project.id, async () => {
+        signal.throwIfAborted()
+        await cp(staged, projectDir, {
+          recursive: true,
+          force: true,
+          filter: (source) => {
+            const rel = relative(staged, source).split(sep).join('/')
+            return (
+              rel !== '.orca' &&
+              !rel.startsWith('.orca/') &&
+              rel !== 'renders' &&
+              !rel.startsWith('renders/') &&
+              rel !== 'metrics' &&
+              !rel.startsWith('metrics/')
+            )
+          }
+        })
+      })
+      return
     }
     if (live === 'empty') {
       await rmdir(projectDir)

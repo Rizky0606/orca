@@ -1,3 +1,4 @@
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import type { VideoStudioRenderRecord } from '../../../../shared/video-studio/video-studio-project'
@@ -20,13 +21,44 @@ export function VideoStudioProducerDraftReview({
   if (!draft.producer) {
     return null
   }
-  const draftCurrent = draft.producer?.revision === fingerprint
-  const draftBlocked = draft.producer?.manualReason?.startsWith('video_studio_') === true
+  const draftCurrent = draft.producer.revision === fingerprint
+  const draftBlocked = draft.producer.manualReason?.startsWith('video_studio_') === true
+  const { qaScore, rubric, revisionRounds } = draft.producer
   return (
     <div className="grid gap-2 rounded-md border border-border p-3 text-xs">
-      <p className="font-medium">
-        {t('videoStudio.producerReviewRequired', 'Draft ready for review')}
-      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-medium">
+          {t('videoStudio.producerReviewRequired', 'Draft ready for review')}
+        </p>
+        {qaScore !== undefined ? (
+          <Badge variant={draft.producer.creative === 'passed' ? 'secondary' : 'outline'}>
+            {t('videoStudio.producerQaScore', 'QA {{score}}/10', {
+              score: qaScore.toFixed(1)
+            })}
+          </Badge>
+        ) : null}
+        {revisionRounds ? (
+          <Badge variant="outline">
+            {t('videoStudio.producerRevisionRounds', 'Revisions: {{count}}', {
+              count: revisionRounds
+            })}
+          </Badge>
+        ) : null}
+      </div>
+      {rubric ? (
+        <p className="text-muted-foreground">
+          {t(
+            'videoStudio.producerQaRubricSummary',
+            'Action {{action}} · Subject {{subject}} · Subtitles {{subtitles}} · Beat {{beat}}',
+            {
+              action: rubric.actionLegibility.toFixed(1),
+              subject: rubric.subjectClarity.toFixed(1),
+              subtitles: rubric.subtitleContrast.toFixed(1),
+              beat: rubric.beatAlignment.toFixed(1)
+            }
+          )}
+        </p>
+      ) : null}
       {draftBlocked ? (
         <p>{mapAuto3dError(t, draft.producer.manualReason)}</p>
       ) : draft.producer.manualReason && draft.producer.manualReason !== 'not_enabled' ? (

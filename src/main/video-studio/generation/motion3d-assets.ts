@@ -1,14 +1,23 @@
 import * as z from 'zod'
+import { AUDIO_MOODS, SfxCueSchema } from './motion3d-audio-library'
+import {
+  Callout3dSchema,
+  DataCardSchema,
+  FlowStreamSchema,
+  OVERLAY_STYLES,
+  validateCalloutAnchors,
+  WireframeEdgesSchema
+} from './motion3d-editorial-spec'
 import {
   camera,
   color,
   fraction,
   id,
   indexScenePlacements,
-  placedInstanceId,
+  MATERIAL_PRESETS,
   placement,
   position,
-  properties,
+  refineSceneMotionStructure,
   resolveScenePlacement,
   rotation,
   section,
@@ -22,8 +31,13 @@ const dimension = z.number().min(0.001).max(20)
 const size = z.tuple([dimension, dimension, dimension])
 const material = z.strictObject({
   color,
+  preset: z.enum(MATERIAL_PRESETS).optional(),
   roughness: fraction.optional(),
-  metalness: fraction.optional()
+  metalness: fraction.optional(),
+  opacity: fraction.optional(),
+  emissiveIntensity: z.number().min(0).max(4).optional(),
+  toon: z.boolean().optional(),
+  wireframeEdges: WireframeEdgesSchema.optional()
 })
 const part = {
   id,
@@ -33,9 +47,33 @@ const part = {
   pivot: position.optional()
 }
 const physical = { ...part, size, material, section: section.optional() }
+const lathePoint = z.tuple([z.number().min(0).max(1), z.number().min(-0.5).max(0.5)])
+const extrudePoint = z.tuple([z.number().min(-0.5).max(0.5), z.number().min(-0.5).max(0.5)])
+
 const ComponentSchema = z.discriminatedUnion('shape', [
   z.strictObject({ ...part, shape: z.literal('group') }),
-  z.strictObject({ ...physical, shape: z.enum(['box', 'sphere', 'cylinder']) }),
+  z.strictObject({ ...physical, shape: z.enum(['box', 'sphere', 'cylinder', 'capsule', 'cone']) }),
+  z.strictObject({
+    ...physical,
+    shape: z.literal('torus'),
+    tubeRatio: z.number().min(0.05).max(0.45).optional()
+  }),
+  z.strictObject({
+    ...physical,
+    shape: z.literal('roundedBox'),
+    radius: z.number().min(0.01).max(0.45).optional()
+  }),
+  z.strictObject({
+    ...physical,
+    shape: z.literal('lathe'),
+    profile: z.array(lathePoint).min(2).max(24)
+  }),
+  z.strictObject({
+    ...physical,
+    shape: z.literal('extrude'),
+    points: z.array(extrudePoint).min(3).max(24),
+    bevel: z.boolean().optional()
+  }),
   z.strictObject({
     ...physical,
     shape: z.literal('sheet'),
@@ -105,111 +143,26 @@ export const GeneratedSceneMotionSchema = z
     assets: z.array(placement).min(1).max(64),
     camera,
     world: world.optional(),
+    motionSpeed: z.number().min(0.4).max(2).optional(),
+    musicMood: z.enum(AUDIO_MOODS).optional(),
+    sfxCues: z.array(SfxCueSchema).max(8).optional(),
+    emphasisWords: z.array(z.string().trim().min(1).max(40)).max(6).optional(),
+    eyebrow: z.string().trim().min(1).max(60).optional(),
+    brandTag: z.string().trim().min(1).max(28).optional(),
+    overlayStyle: z.enum(OVERLAY_STYLES).optional(),
+    flowStreams: z.array(FlowStreamSchema).max(12).optional(),
+    callouts: z.array(Callout3dSchema).max(12).optional(),
+    dataCards: z.array(DataCardSchema).max(4).optional(),
     tracks: z.array(track).min(1).max(64),
     beats: z
       .array(z.strictObject({ at: fraction, action: z.string().trim().min(1).max(240) }))
       .min(1)
       .max(12)
   })
-  .superRefine(({ assets, camera, tracks, beats }, ctx) => {
-    const addIssue = (path: (string | number)[], message: string) =>
-      ctx.addIssue({ code: 'custom', path, message })
-    if (camera.position.every((value, i) => value === camera.target[i])) {
-      addIssue(['camera'], 'Camera position must differ from its look target')
-    }
-    if (camera.orthographicSize !== undefined && camera.fov !== undefined) {
-      addIssue(['camera'], 'Camera cannot use both orthographicSize and fov')
-    }
-    const placed = indexScenePlacements(assets)
-    assets.forEach((asset, i) => {
-      const instanceId = placedInstanceId(asset)
-      if (placed.instances.get(instanceId) !== asset) {
-        addIssue(['assets', i], `Duplicate scene instance "${instanceId}"`)
-      }
-    })
-    const lanes = new Set<string>()
-    const active: { start: number; end: number }[] = []
-    tracks.forEach(({ target, property, axis: trackAxis, keyframes }, i) => {
-      let targetKey: string
-      if (typeof target === 'string') {
-        targetKey = target
-      } else {
-        const asset = resolveScenePlacement(placed, target)
-        if (!asset) {
-          const message =
-            'instanceId' in target
-              ? `Unknown scene instance "${target.instanceId}"`
-              : asset === null
-                ? `Ambiguous scene asset "${target.assetId}"; target an instanceId`
-                : `Unknown scene asset "${target.assetId}"`
-          addIssue(['tracks', i, 'target'], message)
-          return
-        }
-        targetKey = `${placedInstanceId(asset)}/${target.componentId ?? ''}`
-      }
-      const needsComponent =
-        property === 'bend' || property === 'opacity' || property === 'clipOffset'
-      const validTarget =
-        target === 'camera'
-          ? property === 'position' ||
-            property === 'target' ||
-            (property === 'fov' && camera.orthographicSize === undefined)
-          : target === 'keyLight'
-            ? property === 'intensity'
-            : property !== 'target' &&
-              property !== 'fov' &&
-              property !== 'intensity' &&
-              (!needsComponent || target.componentId !== undefined)
-      if (!validTarget) {
-        addIssue(['tracks', i, 'target'], `Invalid target for ${property} lane`)
-      }
-      const vector =
-        property === 'position' ||
-        property === 'rotation' ||
-        property === 'scale' ||
-        property === 'target'
-      if (vector !== (trackAxis !== undefined)) {
-        addIssue(['tracks', i, 'axis'], `${property} ${vector ? 'requires' : 'cannot use'} an axis`)
-      }
-      const key = `${targetKey}:${property}:${trackAxis ?? ''}`
-      if (lanes.has(key)) {
-        addIssue(['tracks', i], `Duplicate motion lane "${key}"`)
-      }
-      lanes.add(key)
-      let changes = false
-      for (let j = 0; j < keyframes.length; j += 1) {
-        const frame = keyframes[j]
-        if (!properties[property].safeParse(frame.value).success) {
-          addIssue(['tracks', i, 'keyframes', j, 'value'], `Value is out of range for ${property}`)
-        }
-        if (j > 0) {
-          const previous = keyframes[j - 1]
-          if (previous.at >= frame.at) {
-            addIssue(['tracks', i, 'keyframes', j, 'at'], 'Keyframe times must increase strictly')
-          } else if (previous.value !== frame.value) {
-            changes = true
-            if (typeof target === 'object') {
-              active.push({ start: previous.at, end: frame.at })
-            }
-          }
-        }
-      }
-      if (!changes) {
-        addIssue(['tracks', i, 'keyframes'], 'Motion lane must change value')
-      }
-    })
-    beats.forEach(({ at }, i) => {
-      if (i > 0 && beats[i - 1].at >= at) {
-        addIssue(['beats', i, 'at'], 'Beat times must increase strictly')
-      }
-      if (!active.some(({ start, end }) => at >= start && at <= end)) {
-        addIssue(['beats', i, 'at'], 'A visible beat must overlap changing object motion')
-      }
-    })
-  })
+  .superRefine(refineSceneMotionStructure)
 export type GeneratedSceneMotion = z.infer<typeof GeneratedSceneMotionSchema>
 
-export const GENERATED_VIDEO_ASSET_GUIDE = `Each asset: {id,label,components:[{id,parentId?,shape,size?,material?,position?,rotation?,pivot?,bendAxis?,section?}]}. IDs are stable lower-case ASCII slugs, start with a letter, max 64 characters. Use at most 32 components per asset. Shape is box, sphere, cylinder, sheet or group. A group has descendants but no size, material, bendAxis or section. Other shapes require size:[width,height,depth] (0.001–20 units) and material:{color:"#rrggbb",roughness?,metalness?} (0–1). A sphere/cylinder may have elliptical dimensions; cylinder height is local Y. Sheet lies in local XY with physical thickness at most one quarter of its shorter side. bendAxis (sheet only) chooses x or y across the sheet (default x); positive bend curls toward local +Z starting from its negative edge. Position, rotation and pivot are optional [x,y,z] local vectors (default [0,0,0]); rotation is radians, pivot offsets the center of rotation from the component origin. Parent IDs refer to this asset's parts; no duplicates or cycles.
+export const GENERATED_VIDEO_ASSET_GUIDE = `Each asset: {id,label,components:[{id,parentId?,shape,size?,material?,position?,rotation?,pivot?,bendAxis?,tubeRatio?,radius?,profile?,points?,bevel?,section?}]}. IDs are stable lower-case ASCII slugs, start with a letter, max 64 characters. Use at most 32 components per asset. Shape is box, sphere, cylinder, capsule, cone, torus, roundedBox, lathe, extrude, sheet or group. Reusable built-in library IDs (mascot, table, cup, ball, lamp) may be referenced directly without redefining. A group has descendants but no size, material, bendAxis or section. Other shapes require size:[width,height,depth] (0.001–20 units) and material:{color:"#rrggbb",preset?:"glass"|"rubber"|"metal"|"matte"|"emissive",roughness?,metalness?,opacity?,emissiveIntensity?,toon?}. torus accepts optional tubeRatio (0.05–0.45); roundedBox accepts optional radius (0.01–0.45); lathe requires profile:[[r,y],...] (2–24 points, r in 0–1, y in -0.5–0.5) for bottles/cups/vases; extrude requires points:[[x,y],...] (3–24 2D vertices in -0.5–0.5) with optional bevel. A sphere/cylinder/capsule/cone may have elliptical dimensions; cylinder/capsule/cone height is local Y. Sheet lies in local XY with physical thickness at most one quarter of its shorter side. bendAxis (sheet only) chooses x or y across the sheet (default x); positive bend curls toward local +Z starting from its negative edge. Position, rotation and pivot are optional [x,y,z] local vectors (default [0,0,0]); rotation is radians, pivot offsets the center of rotation from the component origin. Parent IDs refer to this asset's parts; no duplicates or cycles.
 For a cutaway, opt in on a physical component with section:{axis:"x"|"y"|"z",offset?,capComponentId?}. The local plane clips only that component's surface, keeping coordinates at or above the offset (−20 to 20, default 0), and follows instance/component transforms. An optional cap must be a direct physical child, authored at local zero on the clipping axis; its assembly moves with the plane and is not clipped by it. Use a matching thin part for a cross-section, or leave the cap out to reveal detailed geometry behind the cut. No URLs, file paths, or code.`
 
 export function assetIndex(
@@ -268,6 +221,7 @@ export function validateGeneratedSceneMotion(
       throw new Error('A clipOffset lane must target a physical component with a section')
     }
   }
+  validateCalloutAnchors(parsed.callouts, placed.instances, components)
 }
 
 export function generatedVideoAssetPath(assetId: string): string {

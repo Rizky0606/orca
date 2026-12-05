@@ -31,6 +31,21 @@ const failed = 'video_studio_gemini_voice_failed'
 const alignmentFailed = 'video_studio_gemini_alignment_failed'
 export type GeminiProducerVoice = (typeof VIDEO_STUDIO_GEMINI_VOICES)[number]
 
+export const DEFAULT_GEMINI_TTS_ENDPOINT =
+  'https://generativelanguage.googleapis.com/v1beta/interactions'
+export const DEFAULT_GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts'
+export const DEFAULT_GEMINI_TTS_STYLES: Record<'id' | 'en', string> = {
+  id: 'Speak natural conversational Indonesian. Begin with curiosity, emphasize action words and pause briefly before the explanation. Clear, grounded, not an advertisement.',
+  en: 'Natural conversational English explainer. Curious opening, clear action words, brief pauses before the explanation. Not an advertisement.'
+}
+
+export type GeminiVoiceConfigOverrides = {
+  endpoint?: string
+  model?: string
+  styles?: Partial<Record<'id' | 'en', string>>
+  whisperModelPath?: string
+}
+
 function readHostKey(): string {
   const key = process.env.GEMINI_API_KEY?.trim()
   if (!key || key.length > 8192 || !/^[!-~]+$/.test(key)) {
@@ -41,10 +56,12 @@ function readHostKey(): string {
 
 export async function resolveGeminiProducerVoice(
   deps: VideoEngineProcessDeps,
-  voice: GeminiProducerVoice
+  voice: GeminiProducerVoice,
+  overrides?: GeminiVoiceConfigOverrides
 ) {
   readHostKey()
-  const model = process.env.ORCA_VIDEO_STUDIO_WHISPER_MODEL?.trim()
+  const model =
+    process.env.ORCA_VIDEO_STUDIO_WHISPER_MODEL?.trim() || overrides?.whisperModelPath?.trim()
   const whisper = await deps.resolveCommand('whisper-cli')
   if (
     !model ||
@@ -54,7 +71,18 @@ export async function resolveGeminiProducerVoice(
   ) {
     throw new Error('video_studio_gemini_whisper_missing')
   }
-  return { provider: 'gemini' as const, voice, model, whisper }
+  return {
+    provider: 'gemini' as const,
+    voice,
+    model,
+    whisper,
+    endpoint: overrides?.endpoint ?? DEFAULT_GEMINI_TTS_ENDPOINT,
+    ttsModel: overrides?.model ?? DEFAULT_GEMINI_TTS_MODEL,
+    styles: {
+      id: overrides?.styles?.id ?? DEFAULT_GEMINI_TTS_STYLES.id,
+      en: overrides?.styles?.en ?? DEFAULT_GEMINI_TTS_STYLES.en
+    }
+  }
 }
 
 export async function writeGeminiNarration(params: {
@@ -63,26 +91,28 @@ export async function writeGeminiNarration(params: {
   voice: GeminiProducerVoice
   output: string
   signal: AbortSignal
+  endpoint?: string
+  model?: string
+  style?: string
 }): Promise<void> {
   const { text, language, voice, output, signal } = params
   const key = readHostKey()
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(90_000)])
-  const style =
-    language === 'id'
-      ? 'Speak natural conversational Indonesian. Begin with curiosity, emphasize action words and pause briefly before the explanation. Clear, grounded, not an advertisement.'
-      : 'Natural conversational English explainer. Curious opening, clear action words, brief pauses before the explanation. Not an advertisement.'
+  const style = params.style ?? DEFAULT_GEMINI_TTS_STYLES[language]
+  const endpoint = params.endpoint ?? DEFAULT_GEMINI_TTS_ENDPOINT
+  const ttsModel = params.model ?? DEFAULT_GEMINI_TTS_MODEL
   let audio: Buffer
   try {
     deadline.throwIfAborted()
     const response = await waitForPromiseWithSignal(
-      getMainHttpClient().fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      getMainHttpClient().fetch(endpoint, {
         method: 'POST',
         credentials: 'omit',
         redirect: 'error',
         signal: deadline,
         headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
         body: JSON.stringify({
-          model: 'gemini-3.8-flash-tts',
+          model: ttsModel,
           input: [
             {
               type: 'user_input',

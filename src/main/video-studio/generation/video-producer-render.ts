@@ -5,10 +5,13 @@ import type {
 } from '../../../shared/video-studio/video-studio-project'
 import type { VideoEngineCheckResult } from '../../../shared/video-studio/video-studio-validation-contract'
 import type { VideoEngineProcessDeps } from '../engines/video-render-engine'
+import { appendQaFindingsLog } from './creative-qa-findings-log'
 import type { PreparedMotion3dProject, VerifiedProducerComposition } from './motion3d-generation'
 import { reviewGeneratedVideoDraft, type CreativeReviewResult } from './video-studio-creative-qa'
 import { technicalVideoReview } from './video-producer-review-gate'
 import { configuredProducerVisionModel } from './video-producer-vision-config'
+
+const MAX_CREATIVE_REVISION_ROUNDS = 2
 
 type ProducerRenderOutput = {
   deps: VideoEngineProcessDeps
@@ -19,6 +22,7 @@ type ProducerRenderOutput = {
 export async function renderVideoProducerDraft(
   params: {
     prepared: PreparedMotion3dProject
+    projectDir?: string
     renderId: string
     consent?: string
     signal: AbortSignal
@@ -34,7 +38,18 @@ export async function renderVideoProducerDraft(
     stage: (label: string, progressPercent?: number) => void
   } & ProducerRenderOutput
 ): Promise<VideoStudioRenderRecord> {
-  const { prepared, consent, deps, signal, render, pathFor, installApproval, save, stage } = params
+  const {
+    prepared,
+    projectDir,
+    consent,
+    deps,
+    signal,
+    render,
+    pathFor,
+    installApproval,
+    save,
+    stage
+  } = params
   const model = consent ? configuredProducerVisionModel() : undefined
   let revision = prepared.inputFingerprint
   let check = prepared.check
@@ -58,18 +73,36 @@ export async function renderVideoProducerDraft(
             signal
           })
     signal.throwIfAborted()
+    if (!technicalError && model) {
+      await appendQaFindingsLog(projectDir, {
+        timestamp: new Date().toISOString(),
+        projectId: prepared.project.id,
+        attempt,
+        status: review.status,
+        qaScore: review.qaScore,
+        rubric: review.rubric,
+        findings: review.findings
+      })
+    }
+    const exhaustedRevisions =
+      !technicalError && review.status === 'revision' && attempt >= MAX_CREATIVE_REVISION_ROUNDS
     const draft = {
       ...record,
       producer: {
         kind: 'draft' as const,
         revision,
-        creative: review.status,
+        creative: exhaustedRevisions ? ('manual' as const) : review.status,
         findings: review.findings,
-        manualReason: review.reason
+        ...(review.qaScore !== undefined ? { qaScore: review.qaScore } : {}),
+        ...(review.rubric ? { rubric: review.rubric } : {}),
+        ...(attempt > 0 ? { revisionRounds: attempt } : {}),
+        manualReason: exhaustedRevisions
+          ? `Requires manual review after ${MAX_CREATIVE_REVISION_ROUNDS} creative revision rounds.`
+          : review.reason
       }
     }
     await save(draft)
-    if (!technicalError && review.status === 'revision' && attempt === 0) {
+    if (!technicalError && review.status === 'revision' && attempt < MAX_CREATIVE_REVISION_ROUNDS) {
       stage('producer_revise')
       let revised: VerifiedProducerComposition | null
       try {

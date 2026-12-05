@@ -20,6 +20,14 @@ export function formatJobStage(
       return isRunning
         ? t('videoStudio.generatingVideoResearch', 'Researching the video idea')
         : job.status
+    case 'generate_analogy':
+      return isRunning
+        ? t('videoStudio.generatingVideoAnalogy', 'Designing the physical analogy')
+        : job.status
+    case 'generate_script':
+      return isRunning
+        ? t('videoStudio.generatingVideoScript', 'Writing and reviewing the beat script')
+        : job.status
     case 'generate_idea':
       return isRunning
         ? t('videoStudio.generating3dIdea', 'Writing the idea and script')

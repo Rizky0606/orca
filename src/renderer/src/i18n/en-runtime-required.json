@@ -4018,7 +4018,7 @@
     }
   },
   "videoStudio": {
-    "generationResearchFailed": "Orca could not find usable sources. Try a different topic or check web search settings on the host."
+    "stageIdea": "Script"
   },
   "workspace": {
     "links": {

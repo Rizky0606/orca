@@ -1,6 +1,27 @@
 export type NarrationWord = { start: number; end: number; text: string }
 export type NarrationCue = NarrationWord & { words?: NarrationWord[] }
 
+export function expandCueToWordTimings(cue: NarrationCue): NarrationWord[] {
+  if (cue.words?.length) {
+    return cue.words
+  }
+  const tokens = cue.text.trim().split(/\s+/u).filter(Boolean)
+  if (!tokens.length || cue.end <= cue.start) {
+    return []
+  }
+  const weights = tokens.map((word) => Math.max(1, word.replace(/[^\p{L}\p{N}]/gu, '').length))
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0)
+  const span = cue.end - cue.start
+  let cursor = cue.start
+  return tokens.map((text, index) => {
+    const slice = (span * weights[index]!) / totalWeight
+    const start = cursor
+    const end = index === tokens.length - 1 ? cue.end : Math.min(cue.end, cursor + slice)
+    cursor = end
+    return { text, start, end }
+  })
+}
+
 export function parseProducerNarrationCues(srt: string, duration: number): NarrationCue[] {
   const timestamp = '(\\d{2}):(\\d{2}):(\\d{2})[,\\.](\\d{3})'
   const timing = new RegExp(`^${timestamp} --> ${timestamp}$`, 'm')

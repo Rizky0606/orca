@@ -1,53 +1,59 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import type {
+  Motion3dGenerationStage,
+  VideoStudioGeneration
+} from '../../../shared/video-studio/video-studio-generation-contract'
 import type { VideoStudioProject } from '../../../shared/video-studio/video-studio-project'
-import type { VideoStudioGeneration } from '../../../shared/video-studio/video-studio-generation-contract'
 import type {
   VideoEngineProcessDeps,
   VideoRenderEngineAdapter
 } from '../engines/video-render-engine'
-import type { VideoEngineCheckResult } from '../../../shared/video-studio/video-studio-validation-contract'
-import { probeRemotionSceneRuntime } from '../engines/remotion-scene-runtime'
-import { scaffoldHyperFramesComposition } from '../video-studio-hyperframes-template'
 import type { VideoStudioLockCoordinator } from '../video-studio-locks'
 import type { VideoStudioTransactionCoordinator } from '../video-studio-transactions'
 import type { VideoStudioTrustStore } from '../video-studio-trust-store'
-import { writeGeneratedVideoAssets } from './write-motion3d-assets'
-import { buildMotion3dComposition } from './motion3d-composition'
-import { researchMotion3dIdea, writeMotion3dResearch } from './motion3d-idea-research'
-import { motion3dModelFromHost } from './motion3d-plan'
-import { writeMotion3dProductionComposition } from './motion3d-production-composition'
-import {
-  checkStagedMotion3dComposition,
-  inspectEmptyMotion3dProject,
-  installStagedMotion3dProject,
-  stageMotion3dResearchDraft
-} from './motion3d-project-staging'
+import { summarizeRecurringQaRules } from './creative-qa-findings-log'
 import {
   generateProducerNarration,
   resolveProducerVoice,
   type GeneratedShot
 } from './generate-producer-narration'
-import { inspectMotion3dResearchDraft } from './motion3d-research-draft'
-import { applyGeneratedMotionRevision } from './revise-generated-motion'
-import { motion3dReviewScenes } from './motion3d-review-scenes'
-import type { CreativeReviewResult, CreativeReviewScene } from './video-studio-creative-qa'
 import {
-  animateProducerShot,
-  designProducerAssets,
-  directProducerVideo,
-  videoProducerRequest,
-  type VideoProducerSession
-} from './video-producer-planning'
-import { analyzeVideoProducerReferences } from './video-producer-reference'
+  createMotion3dRevisionHandler,
+  runStagedCompositionAndCheck,
+  type VerifiedProducerComposition
+} from './motion3d-composition-stage'
+import { writeVideoProjectMetricsSummary } from './motion3d-metrics-summary'
+import { loadProjectStyleProfile, resolveMotion3dVisualDefaults } from './motion3d-visual-style'
+import {
+  createMotion3dModelRequest,
+  loadMotion3dModelsConfig,
+  resolveAnimatorConcurrency
+} from './motion3d-model-client'
+import { motion3dModelFromHost } from './motion3d-plan'
+import {
+  inspectEmptyMotion3dProject,
+  installStagedMotion3dProject
+} from './motion3d-project-staging'
+import { inspectMotion3dResearchDraft } from './motion3d-research-draft'
+import { motion3dReviewScenes } from './motion3d-review-scenes'
+import {
+  createStageCheckpointStore,
+  hasMotion3dStageCheckpoints
+} from './motion3d-stage-checkpoints'
+import {
+  animateShotsWithContinuity,
+  applyMotionResultsToShots,
+  restoreCheckpointNarrationAudio,
+  runCheckpointedStage,
+  StageCheckpointSchemas
+} from './motion3d-stage-runner'
+import { runMotion3dStoryPipeline } from './story-engine/motion3d-story-pipeline'
+import { designProducerAssets, type VideoProducerSession } from './video-producer-planning'
+import type { CreativeReviewResult } from './video-studio-creative-qa'
+import { runtimeFiles } from './write-motion-runtime'
 
-import { runtimeFiles, writeMotionRuntime } from './write-motion-runtime'
-
-export type VerifiedProducerComposition = {
-  inputFingerprint: string
-  check: VideoEngineCheckResult
-  reviewScenes: CreativeReviewScene[]
-}
+export type { Motion3dGenerationStage, VerifiedProducerComposition }
 
 export type PreparedMotion3dProject = VerifiedProducerComposition & {
   project: VideoStudioProject
@@ -56,16 +62,6 @@ export type PreparedMotion3dProject = VerifiedProducerComposition & {
     findings: CreativeReviewResult['findings']
   ) => Promise<VerifiedProducerComposition | null>
 }
-
-export type Motion3dGenerationStage =
-  | 'generate_research'
-  | 'generate_reference'
-  | 'generate_idea'
-  | 'generate_assets'
-  | 'generate_motion'
-  | 'generate_narration'
-  | 'generate_composition'
-  | 'generate_check'
 
 export async function prepareMotion3dProject(params: {
   project: VideoStudioProject
@@ -79,81 +75,101 @@ export async function prepareMotion3dProject(params: {
   generation?: VideoStudioGeneration
   bot?: VideoProducerSession
   stage: (step: Motion3dGenerationStage) => void
+  onLog?: (line: string) => void
 }): Promise<PreparedMotion3dProject> {
-  const { projectDir, adapter, deps, trustStore, locks, tx, signal, stage } = params
+  const { projectDir, adapter, deps, trustStore, locks, tx, signal, stage, onLog } = params
   const empty = await inspectEmptyMotion3dProject(projectDir)
-  const research = empty
-    ? null
-    : await inspectMotion3dResearchDraft(projectDir, params.project, trustStore).catch(() => null)
-  if (!empty && !research) {
-    throw new Error('video_studio_auto_3d_existing_files')
-  }
-  if (!empty && params.generation?.idea) {
+  const hasCheckpoints = !empty && (await hasMotion3dStageCheckpoints(projectDir))
+  const research =
+    empty || hasCheckpoints
+      ? null
+      : await inspectMotion3dResearchDraft(projectDir, params.project, trustStore).catch(() => null)
+  if (
+    (!empty && !research && !hasCheckpoints) ||
+    (!empty && !hasCheckpoints && params.generation?.idea)
+  ) {
     throw new Error('video_studio_auto_3d_existing_files')
   }
   await deps.hydrateShellPath(false)
-  const voice = await resolveProducerVoice(deps, params.generation?.narration)
+  const voice = await resolveProducerVoice(deps, params.generation?.narration, { projectDir })
   const ffmpeg = await deps.resolveCommand('ffmpeg')
   if (!ffmpeg || !(await deps.resolveCommand('ffprobe'))) {
     throw new Error('video_studio_auto_3d_media_missing')
   }
   await mkdir(dirname(projectDir), { recursive: true })
+  const checkpoints = await createStageCheckpointStore(
+    projectDir,
+    params.generation?.resumeFromStage
+  )
   const staged = await mkdtemp(join(dirname(projectDir), '.motion3d-'))
   try {
+    const modelsConfig = params.bot ? undefined : await loadMotion3dModelsConfig(projectDir)
     const model = params.bot ? null : motion3dModelFromHost(params.generation?.modelId)
-    const request = params.bot?.request ?? videoProducerRequest(model!)
-    const references = params.generation?.references
-    if (references) {
-      stage('generate_reference')
-    }
-    const referenceAnalysis = references
-      ? await analyzeVideoProducerReferences(references, deps, signal)
-      : undefined
-    stage('generate_research')
-    const newResearch = research
-      ? undefined
-      : await researchMotion3dIdea(
-          params.project.id,
-          params.generation?.idea ?? {
-            mode: 'manual',
-            text: params.project.prompt.trim() || params.project.title
-          },
-          request,
-          signal
-        )
-    const context = newResearch ?? research?.context
-    if (!context?.sources.length) {
-      throw new Error('video_studio_auto_3d_research_failed')
-    }
-    stage('generate_idea')
-    const remotion = await probeRemotionSceneRuntime(deps)
-    const plan = await directProducerVideo({
-      request,
-      project: params.project,
-      research: context,
-      references: referenceAnalysis,
-      remotionAvailable: remotion.available,
-      signal
+    const request =
+      params.bot?.request ??
+      createMotion3dModelRequest({
+        defaultModel: model!,
+        modelsConfig,
+        metricsPath: join(projectDir, 'metrics', 'llm-calls.jsonl')
+      })
+
+    const { referenceAnalysis, newResearch, analogy, scriptStage, remotionAvailable, plan } =
+      await runMotion3dStoryPipeline({
+        project: params.project,
+        projectDir,
+        generation: params.generation,
+        research,
+        request,
+        deps,
+        checkpoints,
+        stage,
+        onLog,
+        signal
+      })
+
+    const assets = await runCheckpointedStage({
+      checkpoints,
+      stage: 'generate_assets',
+      input: { shots: plan.shots },
+      schema: StageCheckpointSchemas.assets,
+      onStage: stage,
+      onLog,
+      execute: () => designProducerAssets(request, plan, signal, { projectDir })
     })
-    stage('generate_assets')
-    const assets = await designProducerAssets(request, plan, signal)
-    stage('generate_narration')
+
     await mkdir(join(staged, 'assets', 'audio'), { recursive: true })
-    const shots = await generateProducerNarration({
-      directory: staged,
-      plan,
-      fps: params.project.fps,
-      voice,
-      ffmpeg,
-      deps,
-      signal
-    }).catch((error: unknown) => {
-      signal.throwIfAborted()
-      if (error instanceof Error && error.message.startsWith('video_studio_')) {
-        throw error
-      }
-      throw new Error('video_studio_auto_3d_voice_failed', { cause: error })
+    const shots: GeneratedShot[] = await runCheckpointedStage({
+      checkpoints,
+      stage: 'generate_narration',
+      input: {
+        language: plan.language,
+        fps: params.project.fps,
+        narrationConfig: params.generation?.narration ?? { provider: voice.provider },
+        narrations: plan.shots.map((shot) => shot.narration)
+      },
+      schema: StageCheckpointSchemas.narration,
+      onStage: stage,
+      onLog,
+      verifyReusable: (cached) => restoreCheckpointNarrationAudio(projectDir, staged, cached),
+      execute: () =>
+        generateProducerNarration({
+          directory: staged,
+          plan,
+          fps: params.project.fps,
+          voice,
+          ffmpeg,
+          deps,
+          signal,
+          onLog
+        }).catch((error: unknown) => {
+          signal.throwIfAborted()
+          if (error instanceof Error && error.message.startsWith('video_studio_')) {
+            throw error
+          }
+          throw new Error('video_studio_auto_3d_voice_failed', { cause: error })
+        })
     })
+
     const shotTotal = shots.reduce((sum, shot) => sum + shot.durationSeconds, 0)
     const durationSeconds = Math.ceil(shotTotal - 0.00001)
     if (durationSeconds < 5 || durationSeconds > 180) {
@@ -164,71 +180,61 @@ export async function prepareMotion3dProject(params: {
       durationSeconds,
       workflowStage: 'production'
     }
-    shots[0].durationSeconds += durationSeconds - shotTotal
-    stage('generate_motion')
+    shots[0]!.durationSeconds += durationSeconds - shotTotal
+
     const preset = research?.openMotionPreset
-    let priorMotion: GeneratedShot['motion']
-    for (const shot of shots) {
-      signal.throwIfAborted()
-      if (shot.chart) {
-        shot.engine = 'remotion'
-        shot.engineReason = 'Source-backed comparison uses the Remotion chart composition.'
-      } else {
-        shot.engineReason = remotion.available
-          ? 'Scene uses procedural 3D assets and motion in Three.js.'
-          : 'Remotion is unavailable on this host; scene was planned for Three.js.'
-        shot.motion = await animateProducerShot({
-          request,
-          shot,
+    const styleProfile = await loadProjectStyleProfile(projectDir, project.styleProfileId)
+    const visualDefaults = resolveMotion3dVisualDefaults({ styleProfile, quality: 'draft' })
+    const recurringQaRules = await summarizeRecurringQaRules(projectDir)
+    const motionResults = await runCheckpointedStage({
+      checkpoints,
+      stage: 'generate_motion',
+      input: { shots, assets, remotionAvailable },
+      schema: StageCheckpointSchemas.motion,
+      onStage: stage,
+      onLog,
+      execute: () =>
+        animateShotsWithContinuity({
+          shots,
           assets,
-          narrationSeconds: shot.audioSeconds,
-          durationSeconds: shot.durationSeconds,
-          captions: shot.captions,
-          priorMotion,
+          request,
+          remotionAvailable,
+          concurrency: resolveAnimatorConcurrency(modelsConfig),
+          recurringQaRules,
           signal
         })
-        priorMotion = shot.motion
-      }
-    }
-    stage('generate_composition')
-    await scaffoldHyperFramesComposition(staged, project)
-    await (research
-      ? stageMotion3dResearchDraft(staged, research)
-      : writeFile(
-          join(staged, 'BRIEF.md'),
-          `# ${plan.title}\n\n${newResearch?.brief ?? plan.idea}\n\nProducer: ${params.generation?.botId ?? model?.id}\n`
-        ))
-    if (newResearch) {
-      await writeMotion3dResearch(staged, newResearch)
-    }
-    const assetFiles = await writeGeneratedVideoAssets(staged, assets)
-    await writeMotionRuntime(staged, signal).catch((error: unknown) => {
-      throw new Error('video_studio_auto_3d_asset_failed', { cause: error })
     })
-    const compositionFiles = await writeMotion3dProductionComposition({
+    applyMotionResultsToShots(shots, motionResults)
+
+    const { verified, assetFiles, compositionFiles } = await runStagedCompositionAndCheck({
+      staged,
+      projectDir,
       project,
+      plan,
       shots,
-      language: plan.language,
-      idea: plan.idea,
+      assets,
       preset,
-      staged,
-      deps,
-      signal,
-      referenceAnalysis
-    })
-    stage('generate_check')
-    const verified = await checkStagedMotion3dComposition({
-      staged,
+      visualDefaults,
+      research,
+      newResearch,
+      analogy,
+      scriptStage,
+      producerLabel: params.generation?.botId ?? model?.id,
+      referenceAnalysis,
       adapter,
       deps,
-      signal,
-      research
+      checkpoints,
+      stage,
+      signal
     })
+
+    await checkpoints.copyCheckpointsTo(staged)
     await installStagedMotion3dProject({
       staged,
       projectDir,
       project: params.project,
       research,
+      resumed: hasCheckpoints,
       trustStore,
       locks,
       tx,
@@ -240,53 +246,28 @@ export async function prepareMotion3dProject(params: {
         ...compositionFiles
       ]
     })
+    await writeVideoProjectMetricsSummary(projectDir).catch(() => {})
+
     return {
       project,
       ...verified,
       reviewScenes: motion3dReviewScenes(shots, project.fps),
-      async revise(revision: string, findings: CreativeReviewResult['findings']) {
-        let revised = false
-        const next = [...shots]
-        for (const [index, shot] of shots.entries()) {
-          const feedback = findings.filter(({ sceneId }) => sceneId === `scene-${index + 1}`)
-          if (!feedback.length || !shot.motion) {
-            continue
-          }
-          revised = true
-          next[index] = {
-            ...shot,
-            motion: await animateProducerShot({
-              request,
-              shot,
-              assets,
-              narrationSeconds: shot.audioSeconds,
-              durationSeconds: shot.durationSeconds,
-              captions: shot.captions,
-              priorMotion: next[index - 1]?.motion,
-              signal,
-              previous: shot.motion,
-              feedback: feedback.map(({ atSeconds, message }) => `${atSeconds}s: ${message}`)
-            })
-          }
-        }
-        if (!revised) {
-          return null
-        }
-        const { stageJs } = buildMotion3dComposition(project, next, plan.language, preset)
-        const revisedCheck = await applyGeneratedMotionRevision({
-          projectId: project.id,
-          projectDir,
-          expectedRevision: revision,
-          stageJs,
-          adapter,
-          deps,
-          locks,
-          tx,
-          signal,
-          research
-        })
-        return { ...revisedCheck, reviewScenes: motion3dReviewScenes(next, project.fps) }
-      }
+      revise: createMotion3dRevisionHandler({
+        project,
+        projectDir,
+        shots,
+        assets,
+        language: plan.language,
+        preset,
+        visualDefaults,
+        request,
+        adapter,
+        deps,
+        locks,
+        tx,
+        research,
+        signal
+      })
     }
   } finally {
     await rm(staged, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })

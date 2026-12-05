@@ -5,25 +5,87 @@ import type { VideoStudioProject } from '../../../shared/video-studio/video-stud
 import { formatStoryboardMarkdown } from '../documents/video-studio-markdown-sync'
 import { renderRemotionScene } from '../engines/remotion-scene-runtime'
 import type { VideoEngineProcessDeps } from '../engines/video-render-engine'
+import { buildMotion3dAudioStems, type TimedSfxPlacement } from './motion3d-audio-mastering'
+import type { AudioMood } from './motion3d-audio-library'
 import { buildMotion3dComposition, type Motion3dShot } from './motion3d-composition'
 import type { Motion3dOpenMotionPreset } from './motion3d-openmotion-preset'
+import type { Motion3dVisualDefaults } from './motion3d-visual-style'
 import type { ProducerChart } from './video-producer-planning'
 import type { VideoProducerReferenceAnalysis } from './video-producer-reference'
 
 export async function writeMotion3dProductionComposition(params: {
   project: VideoStudioProject
+  projectDir?: string
   shots: (Motion3dShot & { chart?: ProducerChart; action?: string; evidence?: number[] })[]
   language: 'id' | 'en'
   idea: string
   preset?: Motion3dOpenMotionPreset
+  visualDefaults?: Motion3dVisualDefaults
   staged: string
   deps: VideoEngineProcessDeps
   signal: AbortSignal
   referenceAnalysis?: readonly VideoProducerReferenceAnalysis[]
 }) {
-  const { project, shots, language, staged, deps, signal } = params
+  const { project, projectDir, shots, language, staged, deps, signal } = params
   signal.throwIfAborted()
-  const source = buildMotion3dComposition(project, shots, language, params.preset)
+  const basePlan = buildMotion3dComposition(
+    project,
+    shots,
+    language,
+    params.preset,
+    params.visualDefaults
+  )
+  const ffmpeg = await deps.resolveCommand('ffmpeg')
+  let audioStemFiles: string[] = []
+  let masterAudioFile: string | undefined
+  if (ffmpeg) {
+    const mood: AudioMood =
+      shots.find((shot) => shot.motion?.musicMood)?.motion?.musicMood ?? 'curious'
+    const narrationClips = basePlan.productionPlan.scenes
+      .map((scene) =>
+        scene.narrationFile
+          ? {
+              startSeconds: scene.startFrame / basePlan.productionPlan.fps,
+              filePath: join(staged, scene.narrationFile)
+            }
+          : null
+      )
+      .filter((entry): entry is { startSeconds: number; filePath: string } => entry !== null)
+    const sfxPlacements: TimedSfxPlacement[] = []
+    for (const [index, scene] of basePlan.productionPlan.scenes.entries()) {
+      const startSec = scene.startFrame / basePlan.productionPlan.fps
+      const durSec = scene.durationFrames / basePlan.productionPlan.fps
+      const cues = shots[index]?.motion?.sfxCues ?? []
+      for (const cue of cues) {
+        sfxPlacements.push({ atSeconds: startSec + cue.at * durSec, type: cue.type })
+      }
+    }
+    const mastered = await buildMotion3dAudioStems({
+      staged,
+      projectDir,
+      durationSeconds: project.durationSeconds,
+      mood,
+      narrationClips,
+      sfxPlacements,
+      ffmpeg,
+      deps,
+      signal
+    }).catch(() => null)
+    if (mastered) {
+      audioStemFiles = mastered.files
+      masterAudioFile = mastered.manifest.stems.master
+    }
+  }
+  const source = masterAudioFile
+    ? buildMotion3dComposition(
+        project,
+        shots,
+        language,
+        params.preset,
+        params.visualDefaults,
+        masterAudioFile
+      )
+    : basePlan
   const { width, height, fps, scenes } = source.productionPlan
 
   for (const [index, { renderedVisualFile, durationFrames }] of scenes.entries()) {
@@ -109,6 +171,7 @@ export async function writeMotion3dProductionComposition(params: {
     'stage.js',
     VIDEO_STUDIO_PRODUCTION_PLAN_FILE,
     ...(params.referenceAnalysis?.length ? [referencePath] : []),
+    ...audioStemFiles,
     ...scenes.flatMap(({ compositionFile, narrationFile, renderedVisualFile }) =>
       [compositionFile, narrationFile, renderedVisualFile].filter(
         (path): path is string => path !== undefined

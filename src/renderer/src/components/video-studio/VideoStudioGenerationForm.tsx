@@ -38,8 +38,7 @@ export function VideoStudioGenerationForm({
   const [mode, setMode] = useState<'manual' | 'auto'>('manual')
   const [manual, setManual] = useState(initialIdea.slice(0, 1500))
   const [theme, setTheme] = useState('')
-  const [selected, setSelected] = useState('')
-  const [selectedBot, setSelectedBot] = useState('')
+  const [selectedTarget, setSelectedTarget] = useState('')
   const [consent, setConsent] = useState<string>()
   const [narration, setNarration] = useState<NonNullable<VideoStudioGeneration['narration']>>({
     provider: 'gemini',
@@ -47,8 +46,24 @@ export function VideoStudioGenerationForm({
   })
   const [references, setReferences] = useState<string[]>([])
   const [referencesValid, setReferencesValid] = useState(true)
-  const botId = bots?.find(({ id }) => id === selectedBot)?.id ?? bots?.[0]?.id
-  const modelId = models.includes(selected) ? selected : models[0]
+  const producerChoices = [
+    ...(bots ?? []).map(({ id, name }) => ({
+      value: `bot:${id}`,
+      label: name,
+      botId: id,
+      modelId: undefined as string | undefined
+    })),
+    ...models.map((id) => ({
+      value: `model:${id}`,
+      label: bots ? `${id} (${t('videoStudio.hostModelOption', 'Host model')})` : id,
+      botId: undefined as string | undefined,
+      modelId: id
+    }))
+  ]
+  const activeChoice =
+    producerChoices.find((choice) => choice.value === selectedTarget) ?? producerChoices[0]
+  const botId = activeChoice?.botId
+  const modelId = activeChoice?.modelId
   const idea: VideoStudioGeneration['idea'] = editableIdea
     ? mode === 'manual'
       ? { mode, text: manual.trim() }
@@ -57,7 +72,7 @@ export function VideoStudioGenerationForm({
   const canGenerate =
     !disabled &&
     referencesValid &&
-    Boolean(bots ? botId : modelId) &&
+    Boolean(botId || modelId) &&
     !(idea?.mode === 'manual' && !idea.text)
 
   return (
@@ -89,27 +104,27 @@ export function VideoStudioGenerationForm({
         ) : null}
         <div className="grid min-w-0 gap-1.5">
           <Label htmlFor={`${prefix}-model`}>
-            {bots
+            {bots?.length
               ? t('videoStudio.generationProducer', 'Video Producer bot')
               : t('videoStudio.generationModel', 'AI model')}
           </Label>
           <Select
-            value={(bots ? botId : modelId) ?? ''}
-            onValueChange={bots ? setSelectedBot : setSelected}
-            disabled={disabled || (bots ? !bots.length : !models.length)}
+            value={activeChoice?.value ?? ''}
+            onValueChange={setSelectedTarget}
+            disabled={disabled || !producerChoices.length}
           >
             <SelectTrigger id={`${prefix}-model`}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {(bots ?? models.map((id) => ({ id, name: id }))).map(({ id, name }) => (
-                <SelectItem key={id} value={id}>
-                  {name}
+              {producerChoices.map(({ value, label }) => (
+                <SelectItem key={value} value={value}>
+                  {label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          {bots?.length === 0 ? (
+          {bots?.length === 0 && !models.length ? (
             <p className="text-xs text-muted-foreground">
               {t(
                 'videoStudio.createProducerBot',

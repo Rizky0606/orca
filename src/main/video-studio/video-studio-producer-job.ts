@@ -150,7 +150,16 @@ export function runVideoProducerJob(
           signal,
           generation: options.generation,
           bot,
-          stage
+          stage,
+          onLog: (logLine) => {
+            if (!signal.aborted) {
+              entry.snapshot = {
+                ...entry.snapshot,
+                logLines: appendJobLogLine(entry.snapshot.logLines, logLine)
+              }
+              notify()
+            }
+          }
         })
         await installApproval(prepared)
         const catalog = await params.getCatalog()
@@ -164,6 +173,7 @@ export function runVideoProducerJob(
         await params.watchProject()
         return await renderVideoProducerDraft({
           prepared,
+          projectDir,
           renderId,
           consent: options.generation?.visionConsent,
           deps: engineDeps,

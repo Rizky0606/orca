@@ -44,7 +44,11 @@ export function VideoStudioGenerationMedia({
             disabled={disabled}
             onValueChange={(provider) =>
               setNarration(
-                provider === 'gemini' ? { provider, voice: 'Charon' } : { provider: 'edge' }
+                provider === 'gemini'
+                  ? { provider, voice: 'Charon' }
+                  : provider === 'kokoro'
+                    ? { provider: 'kokoro' }
+                    : { provider: 'edge' }
               )
             }
           >
@@ -57,6 +61,9 @@ export function VideoStudioGenerationMedia({
               </SelectItem>
               <SelectItem value="edge">
                 {t('videoStudio.edgeSpeechProvider', 'Microsoft Edge TTS')}
+              </SelectItem>
+              <SelectItem value="kokoro">
+                {t('videoStudio.kokoroSpeechProvider', 'Kokoro (local TTS)')}
               </SelectItem>
             </SelectContent>
           </Select>
@@ -94,10 +101,15 @@ export function VideoStudioGenerationMedia({
               'videoStudio.geminiNarrationDisclosure',
               'Gemini receives the narration text. Word timing is extracted on the render host.'
             )
-          : t(
-              'videoStudio.edgeNarrationDisclosure',
-              'Microsoft Edge TTS receives the narration text.'
-            )}
+          : narration.provider === 'kokoro'
+            ? t(
+                'videoStudio.kokoroNarrationDisclosure',
+                'Kokoro synthesizes speech locally on the render host.'
+              )
+            : t(
+                'videoStudio.edgeNarrationDisclosure',
+                'Microsoft Edge TTS receives the narration text.'
+              )}
       </p>
       {localReferences ? (
         <div className="grid gap-1.5">

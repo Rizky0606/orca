@@ -29,6 +29,11 @@ export function mapAuto3dError(t: Translate, code: string | undefined): string |
         'videoStudio.generate3dPlanInvalid',
         'The model returned a script Orca could not use. Revise the project prompt or try again.'
       )
+    case 'video_studio_auto_3d_script_rejected':
+      return t(
+        'videoStudio.generate3dScriptRejected',
+        'The beat script did not pass quality review after revision rounds. Refine the topic or resume from the script stage.'
+      )
     case 'video_studio_auto_3d_voice_missing':
       return t(
         'videoStudio.generate3dVoiceMissing',

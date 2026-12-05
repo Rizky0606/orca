@@ -11,7 +11,15 @@ import {
 } from '../video-studio-path-containment'
 import { HYPERFRAMES_PINNED_VERSION } from './hyperframes-cli-parsers'
 
-const FINGERPRINT_SKIP_DIRS = new Set(['.git', 'node_modules', '.orca', '.hyperframes', 'renders'])
+const FINGERPRINT_SKIP_DIRS = new Set([
+  '.git',
+  'node_modules',
+  '.orca',
+  '.hyperframes',
+  'renders',
+  'stages',
+  'metrics'
+])
 const EXECUTABLE_EXTENSIONS = new Set(['.html', '.htm', '.js', '.mjs', '.cjs', '.css', '.svg'])
 const AUDIO_EXTENSIONS = new Set(['.wav', '.mp3'])
 const VIDEO_EXTENSIONS = new Set(['.mp4'])

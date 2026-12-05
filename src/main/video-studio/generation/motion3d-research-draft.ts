@@ -34,6 +34,8 @@ import {
 import type { VideoStudioTrustStore } from '../video-studio-trust-store'
 import { canonicalRealpath } from '../video-studio-path-containment'
 import { sha256Bytes } from '../video-studio-tx-journal'
+import type { ClaimLedgerEntry } from './motion3d-claim-ledger'
+import type { TopicSelectionArtifact } from './story-engine/topic-discovery'
 import {
   readMotion3dOpenMotionPreset,
   type Motion3dOpenMotionPreset
@@ -44,6 +46,9 @@ export type Motion3dResearchContext = {
   report: string
   sources: VideoStudioResearchSource[]
   outline: { title: string; notes?: string }[]
+  claims?: ClaimLedgerEntry[]
+  topicSelection?: TopicSelectionArtifact
+  failedTopics?: { title: string; query: string; status: 'riset_gagal' }[]
 }
 
 type DraftFile = { bytes: Buffer; sha256: string }
