@@ -15,6 +15,13 @@ import {
 } from '../../general-chat/search/search-provider-key-store'
 import { getMainHttpClient } from '../../network/http-client'
 
+export {
+  fetchWikipediaDeepExtract,
+  searchCrossrefSources,
+  searchEuropePmcSources,
+  searchWikipediaPublicSources
+} from './motion3d-public-research-sources'
+
 const SearxngResponseSchema = z.object({
   results: z
     .array(
@@ -25,22 +32,6 @@ const SearxngResponseSchema = z.object({
       })
     )
     .default([])
-})
-
-const WikipediaQueryResponseSchema = z.object({
-  query: z
-    .object({
-      pages: z
-        .array(
-          z.object({
-            title: z.string().optional(),
-            fullurl: z.string().url().optional(),
-            extract: z.string().optional()
-          })
-        )
-        .default([])
-    })
-    .optional()
 })
 
 const ENV_SEARCH_KEYS: Record<ConfigurableSearchProvider, string> = {
@@ -93,7 +84,7 @@ export async function searchLocalSearxng(
     headers: { accept: 'application/json' },
     credentials: 'omit',
     redirect: 'error',
-    signal
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)])
   })
   if (!response.ok) {
     return []
@@ -127,92 +118,6 @@ export async function searchLocalSearxng(
     }
   }
   return results
-}
-
-function wikipediaLangOrder(query: string): readonly ('en' | 'id')[] {
-  const idHits = query
-    .toLowerCase()
-    .match(/\b(kenapa|mengapa|bagaimana|telinga|listrik|panas|air|tubuh|benda|cara|harga)\b/g)
-  return (idHits?.length ?? 0) >= 2 ? ['id', 'en'] : ['en', 'id']
-}
-
-async function queryWikipediaHost(
-  lang: 'en' | 'id',
-  sessionId: string,
-  query: string,
-  maxResults: number,
-  signal: AbortSignal
-): Promise<GeneralChatSource[]> {
-  const endpoint = new URL(`https://${lang}.wikipedia.org/w/api.php`)
-  endpoint.searchParams.set('action', 'query')
-  endpoint.searchParams.set('generator', 'search')
-  endpoint.searchParams.set('gsrsearch', query)
-  endpoint.searchParams.set('gsrlimit', String(Math.min(6, Math.max(1, maxResults))))
-  endpoint.searchParams.set('prop', 'extracts|info')
-  endpoint.searchParams.set('exintro', '1')
-  endpoint.searchParams.set('explaintext', '1')
-  endpoint.searchParams.set('exchars', '900')
-  endpoint.searchParams.set('inprop', 'url')
-  endpoint.searchParams.set('format', 'json')
-  endpoint.searchParams.set('formatversion', '2')
-
-  const timeoutSignal = AbortSignal.timeout(12_000)
-  const combined = AbortSignal.any([signal, timeoutSignal])
-  const response = await getMainHttpClient().fetch(endpoint.toString(), {
-    method: 'GET',
-    headers: {
-      accept: 'application/json',
-      'user-agent': 'OrcaVideoStudio/1.0 (https://github.com/stablyai/orca)'
-    },
-    credentials: 'omit',
-    redirect: 'error',
-    signal: combined
-  })
-  if (!response.ok) {
-    return []
-  }
-  const parsed = WikipediaQueryResponseSchema.safeParse(await response.json())
-  if (!parsed.success || !parsed.data.query?.pages.length) {
-    return []
-  }
-  const now = Date.now()
-  const out: GeneralChatSource[] = []
-  for (const page of parsed.data.query.pages) {
-    if (!page.fullurl || !page.title || !page.extract?.trim()) {
-      continue
-    }
-    out.push({
-      id: deterministicSourceId(page.fullurl),
-      sessionId,
-      query,
-      url: page.fullurl,
-      title: page.title.slice(0, 400),
-      domain: `${lang}.wikipedia.org`,
-      snippet: page.extract.replace(/\s+/g, ' ').trim().slice(0, 1000),
-      provider: 'duckduckgo',
-      origin: 'web-search',
-      fetchedAt: now
-    })
-  }
-  return out
-}
-
-export async function searchWikipediaPublicSources(
-  sessionId: string,
-  query: string,
-  maxResults: number,
-  signal: AbortSignal
-): Promise<GeneralChatSource[]> {
-  for (const lang of wikipediaLangOrder(query)) {
-    signal.throwIfAborted()
-    const found = await queryWikipediaHost(lang, sessionId, query, maxResults, signal).catch(
-      () => []
-    )
-    if (found.length > 0) {
-      return found
-    }
-  }
-  return []
 }
 
 let defaultSearchService: GeneralChatWebSearchService | null = null

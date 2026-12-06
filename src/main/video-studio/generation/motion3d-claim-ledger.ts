@@ -46,6 +46,7 @@ const HIGH_AUTHORITY_EXACT_OR_SUFFIX = [
   'ieee.org',
   'arxiv.org',
   'doi.org',
+  'europepmc.org',
   'nationalgeographic.com',
   'smithsonianmag.com',
   'brin.go.id'

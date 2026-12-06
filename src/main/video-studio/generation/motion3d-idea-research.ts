@@ -10,11 +10,14 @@ import {
   enrichResearchSourcesWithQuality,
   writeClaimLedger
 } from './motion3d-claim-ledger'
+import {
+  expandDeepResearchSequentially,
+  runSequentialSourceQuery,
+  type SequentialSearchState
+} from './motion3d-deep-research'
 import type { Motion3dResearchContext } from './motion3d-research-draft'
 import {
   getDefaultMotion3dSearchRunner,
-  searchLocalSearxng,
-  searchWikipediaPublicSources,
   type ResearchSearchRunner
 } from './motion3d-web-search-adapter'
 import { discoverAndScoreTopics, writeTopicSelectionArtifact } from './story-engine/topic-discovery'
@@ -33,46 +36,29 @@ const AlternativeQueriesSchema = z.strictObject({
   queries: z.array(z.string().trim().min(1).max(240)).min(1).max(2)
 })
 
-async function runLayeredSearch(
-  runner: ResearchSearchRunner,
-  projectId: string,
-  query: string,
-  fetchTopPages: number,
-  signal: AbortSignal
-): Promise<GeneralChatSource[]> {
-  try {
-    const primary = await runner({
-      sessionId: projectId,
-      query,
-      maxResults: 5,
-      fetchTopPages,
-      signal
-    })
-    if (primary.sources.length > 0) {
-      return primary.sources
-    }
-  } catch (error) {
-    signal.throwIfAborted()
-    void error
-  }
-  const searx = await searchLocalSearxng(projectId, query, 5, signal).catch(() => [])
-  if (searx.length > 0) {
-    return searx
-  }
-  return searchWikipediaPublicSources(projectId, query, 5, signal).catch(() => [])
-}
-
 async function searchWithAlternativeQueries(params: {
   runner: ResearchSearchRunner
+  state: SequentialSearchState
   projectId: string
   topic: { title: string; angle: string; query: string }
   request: VideoProducerRequest
+  usePublicFallbacks: boolean
+  onLog?: (line: string) => void
   signal: AbortSignal
-}): Promise<{ sources: GeneralChatSource[]; queryUsed: string }> {
-  const { runner, projectId, topic, request, signal } = params
-  const first = await runLayeredSearch(runner, projectId, topic.query, 3, signal)
-  if (first.length > 0) {
-    return { sources: first, queryUsed: topic.query }
+}): Promise<{ sources: GeneralChatSource[]; queryUsed: string; providerLabel: string }> {
+  const { runner, state, projectId, topic, request, usePublicFallbacks, onLog, signal } = params
+  const first = await runSequentialSourceQuery({
+    runner,
+    state,
+    projectId,
+    query: topic.query,
+    maxResults: 4,
+    fetchTopPages: 2,
+    usePublicFallbacks,
+    signal
+  })
+  if (first.sources.length > 0) {
+    return { sources: first.sources, queryUsed: topic.query, providerLabel: first.providerLabel }
   }
   let alternatives: string[] = []
   try {
@@ -83,7 +69,7 @@ async function searchWithAlternativeQueries(params: {
       signal,
       maxRetries: 1,
       prompt: [
-        'The public web search returned zero sources. Propose up to 2 concise (2-5 words) English encyclopedic search queries (suitable for web and Wikipedia search) to verify this topic.',
+        'The public web search returned zero sources. Propose up to 2 concise (2-5 words) English encyclopedic search queries (suitable for web, Wikipedia, and Crossref search) to verify this topic.',
         'Return JSON: { "queries": ["query 1", "query 2"] }.',
         JSON.stringify(topic)
       ].join('\n')
@@ -95,12 +81,22 @@ async function searchWithAlternativeQueries(params: {
   }
   for (const query of alternatives.slice(0, 2)) {
     signal.throwIfAborted()
-    const found = await runLayeredSearch(runner, projectId, query, 3, signal)
-    if (found.length > 0) {
-      return { sources: found, queryUsed: query }
+    onLog?.(`[research] Trying alternative query "${query}"…`)
+    const found = await runSequentialSourceQuery({
+      runner,
+      state,
+      projectId,
+      query,
+      maxResults: 4,
+      fetchTopPages: 2,
+      usePublicFallbacks,
+      signal
+    })
+    if (found.sources.length > 0) {
+      return { sources: found.sources, queryUsed: query, providerLabel: found.providerLabel }
     }
   }
-  return { sources: [], queryUsed: topic.query }
+  return { sources: [], queryUsed: topic.query, providerLabel: 'none' }
 }
 
 export async function researchMotion3dIdea(
@@ -116,7 +112,9 @@ export async function researchMotion3dIdea(
     onLog?: (line: string) => void
   }
 ): Promise<Motion3dResearchContext> {
+  const usePublicFallbacks = options?.searchRunner === undefined
   const runner: ResearchSearchRunner = options?.searchRunner ?? getDefaultMotion3dSearchRunner()
+  const searchState: SequentialSearchState = { primaryUnavailable: false }
   const historyPath = options?.historyPath ?? resolveTopicHistoryPath(options?.projectDir)
   const history = await loadTopicHistory(historyPath)
   const themes = options?.themes ?? (await loadChannelThemes(options?.projectDir))
@@ -131,7 +129,18 @@ export async function researchMotion3dIdea(
       ? idea.theme?.replace(/\s+/g, ' ').slice(0, 240) || themes[0] || 'everyday science explainer'
       : undefined
   const discoverySources = discoveryQuery
-    ? await runLayeredSearch(runner, projectId, discoveryQuery, 0, signal)
+    ? (
+        await runSequentialSourceQuery({
+          runner,
+          state: searchState,
+          projectId,
+          query: discoveryQuery,
+          maxResults: 4,
+          fetchTopPages: 0,
+          usePublicFallbacks,
+          signal
+        })
+      ).sources
     : []
 
   const { artifact, rankedPassing } = await discoverAndScoreTopics({
@@ -151,30 +160,48 @@ export async function researchMotion3dIdea(
   for (const candidate of rankedPassing.slice(0, 4)) {
     signal.throwIfAborted()
     const query = candidate.query ?? candidate.title
-    options?.onLog?.(`[research] Verifying web sources for "${candidate.title}"…`)
-    const { sources: rawSources, queryUsed } = await searchWithAlternativeQueries({
+    options?.onLog?.(`[research] Deep research (1/3 · mechanism): "${candidate.title}"…`)
+    const initial = await searchWithAlternativeQueries({
       runner,
+      state: searchState,
       projectId,
       topic: { title: candidate.title, angle: candidate.coreConcept, query },
       request,
+      usePublicFallbacks,
+      onLog: options?.onLog,
       signal
     })
-    const mapped = enrichResearchSourcesWithQuality(mapResearchSources(rawSources, null))
-    if (mapped.length === 0) {
+    if (initial.sources.length === 0) {
       options?.onLog?.(`[research] No web sources found for "${candidate.title}", trying next…`)
-      failedTopics.push({ title: candidate.title, query: queryUsed, status: 'riset_gagal' })
+      failedTopics.push({ title: candidate.title, query: initial.queryUsed, status: 'riset_gagal' })
       await appendTopicHistory(historyPath, {
         title: candidate.title,
         coreConcept: candidate.coreConcept,
         status: 'riset_gagal',
         domain: candidate.domain,
-        query: queryUsed
+        query: initial.queryUsed
       }).catch(() => {})
       continue
     }
-
     options?.onLog?.(
-      `[research] Building claim ledger from ${mapped.length} sources for "${candidate.title}"…`
+      `[research] Deep research (1/3): found ${initial.sources.length} sources (${initial.providerLabel})`
+    )
+
+    const expanded = await expandDeepResearchSequentially({
+      runner,
+      state: searchState,
+      projectId,
+      topic: { title: candidate.title, angle: candidate.coreConcept, query: initial.queryUsed },
+      initialSources: initial.sources,
+      request,
+      usePublicFallbacks,
+      onLog: options?.onLog,
+      signal
+    })
+
+    const mapped = enrichResearchSourcesWithQuality(mapResearchSources(expanded.sources, null))
+    options?.onLog?.(
+      `[research] Building claim ledger from ${mapped.length} verified sources for "${candidate.title}"…`
     )
     const ledger = await buildClaimLedger({
       request,
@@ -190,7 +217,7 @@ export async function researchMotion3dIdea(
       coreConcept: candidate.coreConcept,
       status: 'used',
       domain: candidate.domain,
-      query: queryUsed
+      query: initial.queryUsed
     }).catch(() => {})
     if (idea.mode === 'auto' && rankedPassing.length > 1) {
       const usedIds = new Set([
@@ -204,13 +231,22 @@ export async function researchMotion3dIdea(
       ).catch(() => {})
     }
 
+    const reportLines = [
+      `# ${candidate.title}`,
+      '',
+      candidate.coreConcept,
+      '',
+      `Search query: ${initial.queryUsed}`,
+      ...(expanded.deepNotes.length ? ['', ...expanded.deepNotes] : [])
+    ]
+
     return {
       brief: idea.mode === 'manual' ? idea.text : `${candidate.title}\n\n${candidate.coreConcept}`,
-      report: `# ${candidate.title}\n\n${candidate.coreConcept}\n\nSearch query: ${queryUsed}`,
+      report: reportLines.join('\n'),
       sources: mapped,
-      outline: [],
+      outline: expanded.outline,
       claims: ledger.claims,
-      topicSelection: { ...artifact, selectedId: candidate.id, query: queryUsed },
+      topicSelection: { ...artifact, selectedId: candidate.id, query: initial.queryUsed },
       ...(failedTopics.length ? { failedTopics } : {})
     }
   }
