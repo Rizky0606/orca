@@ -32,8 +32,37 @@ export function motion3dModelFromHost(modelId?: string): RepairModel {
 }
 
 const DEFAULT_ZROUTER_FALLBACK_MODEL = 'deepseek-v4.1-flash'
+const DEFAULT_GEMINI_OPENAI_ENDPOINT =
+  'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
+const DEFAULT_GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash'
 
 export function motion3dFallbackModelsFromHost(primary: RepairModel): RepairModel[] {
+  const models: RepairModel[] = []
+  const seen = new Set<string>([`${primary.endpoint}::${primary.id}`])
+  const pushModel = (candidate: RepairModel) => {
+    const key = `${candidate.endpoint}::${candidate.id}`
+    if (seen.has(key)) {
+      return
+    }
+    const parsed = RepairModelSchema.safeParse(candidate)
+    if (parsed.success) {
+      seen.add(key)
+      models.push(parsed.data)
+    }
+  }
+
+  // Independent cross-provider fallback first so a ZRouter 503/120s gateway cutoff switches providers.
+  if (primary.apiKeyEnv !== 'GEMINI_API_KEY' && process.env.GEMINI_API_KEY?.trim()) {
+    pushModel({
+      id: process.env.ORCA_VIDEO_STUDIO_GEMINI_CHAT_MODEL?.trim() || DEFAULT_GEMINI_FALLBACK_MODEL,
+      endpoint: DEFAULT_GEMINI_OPENAI_ENDPOINT,
+      apiKeyEnv: 'GEMINI_API_KEY',
+      inputUsdPerMillion: 0,
+      outputUsdPerMillion: 0,
+      tokenLimitParameter: 'max_completion_tokens'
+    })
+  }
+
   const configured = (process.env.ORCA_VIDEO_STUDIO_CHAT_FALLBACK_MODELS ?? '')
     .split(',')
     .map((id) => id.trim())
@@ -43,13 +72,8 @@ export function motion3dFallbackModelsFromHost(primary: RepairModel): RepairMode
     primary.endpoint.includes('api.zrouter.dev') && primary.id !== DEFAULT_ZROUTER_FALLBACK_MODEL
       ? [DEFAULT_ZROUTER_FALLBACK_MODEL]
       : []
-  const ids = [...new Set([...configured, ...extraConfigured, ...zrouterDefault])]
-  const models: RepairModel[] = []
-  for (const id of ids) {
-    const parsed = RepairModelSchema.safeParse({ ...primary, id })
-    if (parsed.success) {
-      models.push(parsed.data)
-    }
+  for (const id of [...configured, ...extraConfigured, ...zrouterDefault]) {
+    pushModel({ ...primary, id })
   }
   return models
 }

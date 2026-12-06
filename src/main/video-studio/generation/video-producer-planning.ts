@@ -91,19 +91,22 @@ export async function directProducerVideo(params: {
   signal: AbortSignal
 }): Promise<ProducerScript> {
   const { request, project, research, analogy, beatScript, remotionAvailable, signal } = params
+  const hasApprovedScript = Boolean(analogy && beatScript)
+  const maxSources = hasApprovedScript ? 8 : 12
+  const maxExcerptChars = hasApprovedScript ? 360 : 850
   const sources = research.sources
-    .slice(0, 12)
+    .slice(0, maxSources)
     .map(({ title, snippet, verificationStatus, qualityTier, qualityScore }, i) => ({
       id: i + 1,
       title,
-      excerpt: snippet?.slice(0, 850),
+      excerpt: snippet?.slice(0, maxExcerptChars),
       verificationStatus,
       ...(qualityTier ? { qualityTier, qualityScore } : {})
     }))
   const hasNonLowQualitySources = sources.some(
     (source) => source.qualityTier && source.qualityTier !== 'low'
   )
-  const claims = research.claims?.slice(0, 24)
+  const claims = research.claims?.slice(0, hasApprovedScript ? 14 : 24)
   const shape =
     'Return {title,idea,language:"id"|"en",shots:[{heading,narration,action,assetIds:[id],evidence:[sourceId],transitionIn:"cut"|"fade"|"match-cut"|"wipe-object"|"push",beat?,mappingRef?,chart?}]}. Use 2–16 shots according to the target length (for >60s explainers, use 10–14 brisk 5–7s micro-beats), headings up to 68 chars, 1–2 short sentences per shot (max 250 chars). Asset IDs are lowercase letters, digits and hyphens, beginning with a letter. Repeat an asset ID when it is the same object; prefer match-cut when the same object continues across shots.'
   const delivery =
@@ -131,8 +134,8 @@ export async function directProducerVideo(params: {
         : 'The chart engine is unavailable on this host; do not return chart. Use concrete procedural objects in all shots.',
       JSON.stringify({
         title: project.title,
-        brief: research.brief.slice(0, 8000),
-        report: research.report.slice(0, 5000),
+        brief: research.brief.slice(0, hasApprovedScript ? 2000 : 8000),
+        report: research.report.slice(0, hasApprovedScript ? 1800 : 5000),
         outline: research.outline.slice(0, 8),
         targetSeconds: Math.min(180, project.durationSeconds),
         references: params.references,

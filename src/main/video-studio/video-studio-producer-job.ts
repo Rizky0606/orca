@@ -246,13 +246,16 @@ export function runVideoProducerJob(
         pushLog(`[error] ${detail}`)
       }
       const isTimeout = /timed out/i.test(detail)
+      const isModelFailure = /Repair provider/i.test(detail)
+      const fallbackCode = isTimeout
+        ? 'video_studio_llm_timeout'
+        : isModelFailure
+          ? 'video_studio_auto_3d_model_failed'
+          : 'video_studio_auto_3d_composition_failed'
       onFail(
         error instanceof Error && error.message.startsWith('video_studio_')
           ? error
-          : new Error(
-              isTimeout ? 'video_studio_llm_timeout' : 'video_studio_auto_3d_composition_failed',
-              { cause: error }
-            )
+          : new Error(fallbackCode, { cause: error })
       )
     })
   notify()
