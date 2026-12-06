@@ -69,8 +69,9 @@ export async function checkStagedMotion3dComposition(params: {
   deps: VideoEngineProcessDeps
   signal: AbortSignal
   research?: Motion3dResearchDraft | null
+  onLog?: (line: string) => void
 }) {
-  const { staged, adapter, deps, signal } = params
+  const { staged, adapter, deps, signal, onLog } = params
   const checkDir = await mkdtemp(join(tmpdir(), 'orca-motion3d-check-'))
   try {
     const { inputFingerprint, revisions } = await computeProjectInputFingerprint(staged)
@@ -86,8 +87,18 @@ export async function checkStagedMotion3dComposition(params: {
       : inputFingerprint
     const check = await adapter.checkProject(checkDir, deps, signal)
     if (!check.productionGate.allowed || check.inputFingerprint !== checkFingerprint) {
-      throw new Error('video_studio_auto_3d_composition_failed')
+      const reasons = [
+        ...check.errors.map((e) => `${e.code ?? 'error'}: ${e.message}`),
+        ...check.productionGate.blockingReasons
+      ].slice(0, 6)
+      for (const reason of reasons) {
+        onLog?.(`[check] blocking finding: ${reason}`)
+      }
+      throw new Error('video_studio_auto_3d_composition_failed', {
+        cause: new Error(reasons.join('; ') || check.summary || 'check failed')
+      })
     }
+    onLog?.(`[check] Passed (${check.summary || '0 blocking findings'})`)
     return {
       check: packageDirectories.length ? { ...check, inputFingerprint, revisions } : check,
       inputFingerprint

@@ -30,3 +30,26 @@ export function motion3dModelFromHost(modelId?: string): RepairModel {
   }
   return result.data
 }
+
+const DEFAULT_ZROUTER_FALLBACK_MODEL = 'deepseek-v4.1-flash'
+
+export function motion3dFallbackModelsFromHost(primary: RepairModel): RepairModel[] {
+  const configured = (process.env.ORCA_VIDEO_STUDIO_CHAT_FALLBACK_MODELS ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id && id !== primary.id && id.length <= 256)
+  const extraConfigured = motion3dModelIdsFromHost().filter((id) => id !== primary.id)
+  const zrouterDefault =
+    primary.endpoint.includes('api.zrouter.dev') && primary.id !== DEFAULT_ZROUTER_FALLBACK_MODEL
+      ? [DEFAULT_ZROUTER_FALLBACK_MODEL]
+      : []
+  const ids = [...new Set([...configured, ...extraConfigured, ...zrouterDefault])]
+  const models: RepairModel[] = []
+  for (const id of ids) {
+    const parsed = RepairModelSchema.safeParse({ ...primary, id })
+    if (parsed.success) {
+      models.push(parsed.data)
+    }
+  }
+  return models
+}

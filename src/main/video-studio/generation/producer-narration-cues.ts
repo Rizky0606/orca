@@ -47,3 +47,33 @@ export function parseProducerNarrationCues(srt: string, duration: number): Narra
   }
   return cues
 }
+
+/** Groups single-word SRT cues (e.g. Edge WordBoundary) into readable 4–6 word phrases while preserving exact word timings. */
+export function groupWordCuesIntoPhrases(cues: readonly NarrationCue[]): NarrationCue[] {
+  if (cues.length <= 1 || cues.some((cue) => cue.text.includes(' '))) {
+    return [...cues]
+  }
+  const phrases: NarrationCue[] = []
+  let bucket: NarrationWord[] = []
+  const flush = () => {
+    if (!bucket.length) {
+      return
+    }
+    phrases.push({
+      start: bucket[0]!.start,
+      end: bucket.at(-1)!.end,
+      text: bucket.map((w) => w.text).join(' '),
+      words: bucket
+    })
+    bucket = []
+  }
+  for (const cue of cues) {
+    bucket.push({ start: cue.start, end: cue.end, text: cue.text })
+    const chars = bucket.reduce((sum, w) => sum + w.text.length + 1, 0)
+    if (bucket.length >= 6 || chars >= 38 || /[.!?,;:]$/.test(cue.text)) {
+      flush()
+    }
+  }
+  flush()
+  return phrases
+}

@@ -150,13 +150,61 @@ export async function runStagedCompositionAndCheck(params: {
   const checkStart = Date.now()
   const checkHash = computeStageInputHash({ compHash })
   try {
-    const verified = await checkStagedMotion3dComposition({
-      staged,
-      adapter,
-      deps,
-      signal,
-      research
-    })
+    let verified: Awaited<ReturnType<typeof checkStagedMotion3dComposition>>
+    try {
+      verified = await checkStagedMotion3dComposition({
+        staged,
+        adapter,
+        deps,
+        signal,
+        research,
+        onLog
+      })
+    } catch (firstError) {
+      signal.throwIfAborted()
+      const detail =
+        firstError instanceof Error && firstError.cause instanceof Error
+          ? firstError.cause.message
+          : ''
+      if (!/overlap|clip|overflow|bounds|contrast/i.test(detail)) {
+        throw firstError
+      }
+      onLog?.('[check] Applying automatic layout clamp repair (headings, dataCards, callouts)…')
+      const repairedShots = shots.map((shot) => ({
+        ...shot,
+        heading: shot.heading.length > 44 ? `${shot.heading.slice(0, 41).trim()}…` : shot.heading,
+        ...(shot.motion
+          ? {
+              motion: {
+                ...shot.motion,
+                callouts: shot.motion.callouts?.slice(0, 2),
+                dataCards: shot.motion.dataCards?.slice(0, 1)
+              }
+            }
+          : {})
+      }))
+      compositionFiles = await writeMotion3dProductionComposition({
+        project,
+        projectDir,
+        shots: repairedShots,
+        language: plan.language,
+        idea: plan.idea,
+        preset,
+        visualDefaults,
+        staged,
+        deps,
+        signal,
+        referenceAnalysis
+      })
+      verified = await checkStagedMotion3dComposition({
+        staged,
+        adapter,
+        deps,
+        signal,
+        research,
+        onLog
+      })
+    }
     await checkpoints.saveSuccess(
       'generate_check',
       checkHash,

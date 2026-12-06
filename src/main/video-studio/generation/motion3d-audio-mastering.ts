@@ -1,9 +1,10 @@
-import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { VideoEngineProcessDeps } from '../engines/video-render-engine'
 import {
   findLibraryAudioFile,
   measureAudioLoudness,
+  prepareMusicStem,
   synthesizeProceduralSfxWav,
   TARGET_LRA,
   TARGET_LUFS,
@@ -157,50 +158,18 @@ export async function buildMotion3dAudioStems(params: {
   }
   createdFiles.push(narrRel)
 
-  let musicRel: string | undefined
-  let musicPath: string | undefined
-  let musicSource: string | undefined
-  const musicFound = await findLibraryAudioFile({ projectDir, kind: 'music', preferredName: mood })
-  if (musicFound) {
-    musicRel = 'assets/audio/stems/music.wav'
-    musicPath = join(staged, musicRel)
-    musicSource = musicFound.filePath
-    const musicRes = await deps.runProcess({
-      program: ffmpeg,
-      args: [
-        '-nostdin',
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-stream_loop',
-        '-1',
-        '-i',
-        musicFound.filePath,
-        '-t',
-        String(durationSeconds),
-        '-ar',
-        '48000',
-        '-ac',
-        '2',
-        '-c:a',
-        'pcm_s16le',
-        '-y',
-        musicPath
-      ],
-      timeoutMs: 20_000,
-      signal
-    })
-    if (musicRes.code === 0) {
-      createdFiles.push(musicRel)
-      if (musicFound.licensePath) {
-        await copyFile(musicFound.licensePath, join(stemsDir, 'MUSIC-LICENSE.txt')).catch(() => {})
-        createdFiles.push('assets/audio/stems/MUSIC-LICENSE.txt')
-      }
-    } else {
-      musicRel = undefined
-      musicPath = undefined
-    }
-  }
+  const music = await prepareMusicStem({
+    staged,
+    stemsDir,
+    projectDir,
+    mood,
+    durationSeconds,
+    ffmpeg,
+    deps,
+    signal
+  })
+  const { musicRel, musicPath, musicSource } = music
+  createdFiles.push(...music.files)
 
   let sfxRel: string | undefined
   let sfxPath: string | undefined

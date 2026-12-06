@@ -52,13 +52,13 @@ export const ProducerTtsConfigSchema = z.strictObject({
     .strictObject({
       voices: z
         .strictObject({
-          id: z.string().trim().min(1).max(128).default('id-ID-GadisNeural'),
+          id: z.string().trim().min(1).max(128).default('id-ID-ArdiNeural'),
           en: z.string().trim().min(1).max(128).default('en-US-AriaNeural')
         })
-        .default({ id: 'id-ID-GadisNeural', en: 'en-US-AriaNeural' }),
+        .default({ id: 'id-ID-ArdiNeural', en: 'en-US-AriaNeural' }),
       rate: z.string().trim().min(1).max(32).optional()
     })
-    .default({ voices: { id: 'id-ID-GadisNeural', en: 'en-US-AriaNeural' } }),
+    .default({ voices: { id: 'id-ID-ArdiNeural', en: 'en-US-AriaNeural' } }),
   kokoro: z
     .strictObject({
       voices: z
@@ -128,7 +128,7 @@ export function resolveDesiredTtsChain(
     return [...config.chain]
   }
   const primary = narration?.provider
-  const configured = config.chain ?? ['gemini', 'edge', 'kokoro']
+  const configured = config.chain ?? ['edge', 'gemini', 'kokoro']
   if (!primary) {
     return [...configured]
   }

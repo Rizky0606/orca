@@ -1,4 +1,4 @@
-import { readdir } from 'node:fs/promises'
+import { copyFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import * as z from 'zod'
 import type { VideoEngineProcessDeps } from '../engines/video-render-engine'
@@ -65,11 +65,7 @@ export async function findLibraryAudioFile(params: {
   return null
 }
 
-/** Synthesizes a short mono 16-bit PCM WAV cue as fallback when no CC0 SFX file is installed. */
-export function synthesizeProceduralSfxWav(type: SfxCueType): Buffer {
-  const sampleRate = 24_000
-  const durationSec = type === 'whoosh' || type === 'slide' ? 0.22 : type === 'dive' ? 0.16 : 0.09
-  const sampleCount = Math.floor(sampleRate * durationSec)
+function allocateMonoPcmWav(sampleRate: number, sampleCount: number): Buffer {
   const dataBytes = sampleCount * 2
   const buffer = Buffer.alloc(44 + dataBytes)
   buffer.write('RIFF', 0, 'ascii')
@@ -85,6 +81,15 @@ export function synthesizeProceduralSfxWav(type: SfxCueType): Buffer {
   buffer.writeUInt16LE(16, 34)
   buffer.write('data', 36, 'ascii')
   buffer.writeUInt32LE(dataBytes, 40)
+  return buffer
+}
+
+/** Synthesizes a short mono 16-bit PCM WAV cue as fallback when no CC0 SFX file is installed. */
+export function synthesizeProceduralSfxWav(type: SfxCueType): Buffer {
+  const sampleRate = 24_000
+  const durationSec = type === 'whoosh' || type === 'slide' ? 0.22 : type === 'dive' ? 0.16 : 0.09
+  const sampleCount = Math.floor(sampleRate * durationSec)
+  const buffer = allocateMonoPcmWav(sampleRate, sampleCount)
 
   for (let i = 0; i < sampleCount; i += 1) {
     const t = i / sampleRate
@@ -111,6 +116,45 @@ export function synthesizeProceduralSfxWav(type: SfxCueType): Buffer {
     }
     const clamped = Math.max(-1, Math.min(1, sample * 0.45))
     buffer.writeInt16LE(Math.round(clamped * 32767), 44 + i * 2)
+  }
+  return buffer
+}
+
+const AMBIENT_CHORDS: Record<AudioMood, readonly [number, number, number, number]> = {
+  curious: [146.83, 220, 293.66, 329.63],
+  neutral: [146.83, 220, 293.66, 329.63],
+  dramatic: [130.81, 196, 261.63, 311.13],
+  playful: [174.61, 220, 261.63, 329.63],
+  upbeat: [174.61, 220, 261.63, 329.63],
+  calm: [110, 164.81, 220, 261.63]
+}
+
+/** Synthesizes a warm ambient synth pad WAV as fallback when library/music has no CC0 track. */
+export function synthesizeProceduralAmbientBgmWav(
+  mood: AudioMood,
+  durationSeconds: number
+): Buffer {
+  const sampleRate = 24_000
+  const clampedSec = Math.max(1, Math.min(180, Math.ceil(durationSeconds)))
+  const sampleCount = sampleRate * clampedSec
+  const buffer = allocateMonoPcmWav(sampleRate, sampleCount)
+  const [f0, f1, f2, f3] = AMBIENT_CHORDS[mood]
+  const fadeInSec = Math.min(1.2, clampedSec * 0.2)
+  const fadeOutSec = Math.min(2, clampedSec * 0.25)
+
+  for (let i = 0; i < sampleCount; i += 1) {
+    const t = i / sampleRate
+    const fadeIn = fadeInSec > 0 ? Math.min(1, t / fadeInSec) : 1
+    const fadeOut = fadeOutSec > 0 ? Math.min(1, (clampedSec - t) / fadeOutSec) : 1
+    const swell = 0.78 + 0.22 * Math.sin(2 * Math.PI * 0.14 * t)
+    const pulse = 0.9 + 0.1 * Math.sin(2 * Math.PI * 1.15 * t)
+    const pad =
+      0.42 * Math.sin(2 * Math.PI * f0 * t) +
+      0.26 * Math.sin(2 * Math.PI * f1 * t + 0.4) +
+      0.19 * Math.sin(2 * Math.PI * f2 * t + 1.1) +
+      0.13 * Math.sin(2 * Math.PI * f3 * t + 2) * (0.5 + 0.5 * Math.sin(2 * Math.PI * 0.08 * t))
+    const sample = Math.max(-1, Math.min(1, pad * swell * pulse * fadeIn * fadeOut * 0.28))
+    buffer.writeInt16LE(Math.round(sample * 32767), 44 + i * 2)
   }
   return buffer
 }
@@ -166,4 +210,88 @@ export async function measureAudioLoudness(params: {
     signal: params.signal
   })
   return result.code === 0 ? parseLoudnormJsonOutput(result.stderr) : null
+}
+
+async function transcodeMusicStem(params: {
+  ffmpeg: string
+  deps: VideoEngineProcessDeps
+  inputPath: string
+  loop: boolean
+  durationSeconds: number
+  outputPath: string
+  signal: AbortSignal
+}): Promise<boolean> {
+  const { ffmpeg, deps, inputPath, loop, durationSeconds, outputPath, signal } = params
+  const loopArgs = loop ? ['-stream_loop', '-1'] : []
+  const args = [
+    '-nostdin',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    ...loopArgs,
+    '-i',
+    inputPath,
+    '-t',
+    String(durationSeconds),
+    '-ar',
+    '48000',
+    '-ac',
+    '2',
+    '-c:a',
+    'pcm_s16le',
+    '-y',
+    outputPath
+  ]
+  const res = await deps.runProcess({ program: ffmpeg, args, timeoutMs: 20_000, signal })
+  return res.code === 0
+}
+
+export async function prepareMusicStem(params: {
+  staged: string
+  stemsDir: string
+  projectDir?: string
+  mood: AudioMood
+  durationSeconds: number
+  ffmpeg: string
+  deps: VideoEngineProcessDeps
+  signal: AbortSignal
+}): Promise<{ musicRel?: string; musicPath?: string; musicSource?: string; files: string[] }> {
+  const { staged, stemsDir, projectDir, mood, durationSeconds, ffmpeg, deps, signal } = params
+  const musicRel = 'assets/audio/stems/music.wav'
+  const musicPath = join(staged, musicRel)
+  const files: string[] = []
+  const found = await findLibraryAudioFile({ projectDir, kind: 'music', preferredName: mood })
+  if (
+    found &&
+    (await transcodeMusicStem({
+      ffmpeg,
+      deps,
+      inputPath: found.filePath,
+      loop: true,
+      durationSeconds,
+      outputPath: musicPath,
+      signal
+    }))
+  ) {
+    files.push(musicRel)
+    if (found.licensePath) {
+      await copyFile(found.licensePath, join(stemsDir, 'MUSIC-LICENSE.txt')).catch(() => {})
+      files.push('assets/audio/stems/MUSIC-LICENSE.txt')
+    }
+    return { musicRel, musicPath, musicSource: found.filePath, files }
+  }
+  const ambientRaw = join(stemsDir, 'ambient-bgm-raw.wav')
+  await writeFile(ambientRaw, synthesizeProceduralAmbientBgmWav(mood, durationSeconds))
+  const ok = await transcodeMusicStem({
+    ffmpeg,
+    deps,
+    inputPath: ambientRaw,
+    loop: false,
+    durationSeconds,
+    outputPath: musicPath,
+    signal
+  })
+  return ok
+    ? { musicRel, musicPath, musicSource: `procedural:ambient:${mood}`, files: [musicRel] }
+    : { files }
 }

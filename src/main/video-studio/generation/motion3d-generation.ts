@@ -30,7 +30,7 @@ import {
   loadMotion3dModelsConfig,
   resolveAnimatorConcurrency
 } from './motion3d-model-client'
-import { motion3dModelFromHost } from './motion3d-plan'
+import { motion3dFallbackModelsFromHost, motion3dModelFromHost } from './motion3d-plan'
 import {
   inspectEmptyMotion3dProject,
   installStagedMotion3dProject
@@ -109,6 +109,7 @@ export async function prepareMotion3dProject(params: {
       params.bot?.request ??
       createMotion3dModelRequest({
         defaultModel: model!,
+        fallbackModels: model ? motion3dFallbackModelsFromHost(model) : undefined,
         modelsConfig,
         metricsPath: join(projectDir, 'metrics', 'llm-calls.jsonl'),
         onLog

@@ -178,6 +178,7 @@ async function appendLlmMetric(metricsPath: string | undefined, metric: LlmCallM
 
 export type CreateMotion3dModelRequestOptions = {
   defaultModel: RepairModel
+  fallbackModels?: readonly RepairModel[]
   modelsConfig?: Motion3dModelsConfig
   metricsPath?: string
   maxHttpRetries?: number
@@ -201,18 +202,21 @@ export function createMotion3dModelRequest(
 
   return async (role, prompt, signal) => {
     const resolved = resolveMotion3dRoleModel(role, options.defaultModel, options.modelsConfig)
+    const candidates = [
+      resolved.model,
+      ...(options.fallbackModels ?? []).filter((candidate) => candidate.id !== resolved.model.id)
+    ]
     const wrappedPrompt = formatVideoProducerRolePrompt(role, prompt)
     let lastError: unknown
 
     for (let attempt = 1; attempt <= maxRetries + 1; attempt += 1) {
       signal.throwIfAborted()
+      const activeModel = candidates[(attempt - 1) % candidates.length]!
       const startedAt = Date.now()
-      options.onLog?.(
-        `[llm] ${role} → ${resolved.model.id} (attempt ${attempt}/${maxRetries + 1})…`
-      )
+      options.onLog?.(`[llm] ${role} → ${activeModel.id} (attempt ${attempt}/${maxRetries + 1})…`)
       try {
         const response = await requestImpl(
-          resolved.model,
+          activeModel,
           wrappedPrompt,
           resolved.maxTokens,
           signal,
@@ -225,7 +229,7 @@ export function createMotion3dModelRequest(
         await appendLlmMetric(options.metricsPath, {
           timestamp: new Date().toISOString(),
           role,
-          model: resolved.model.id,
+          model: activeModel.id,
           inputTokens: response.usage.inputTokens,
           outputTokens: response.usage.outputTokens,
           durationMs,
@@ -242,7 +246,7 @@ export function createMotion3dModelRequest(
         await appendLlmMetric(options.metricsPath, {
           timestamp: new Date().toISOString(),
           role,
-          model: resolved.model.id,
+          model: activeModel.id,
           inputTokens: 0,
           outputTokens: 0,
           durationMs: Date.now() - startedAt,
@@ -255,11 +259,11 @@ export function createMotion3dModelRequest(
           throw error
         }
         const delayMs =
-          retryAfterMs !== undefined
-            ? retryAfterMs
-            : Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** (attempt - 1))
+          retryAfterMs ?? Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** (attempt - 1))
+        const nextModel = candidates[attempt % candidates.length]!
+        const switchNote = nextModel.id !== activeModel.id ? ` (fallback → ${nextModel.id})` : ''
         options.onLog?.(
-          `[llm] ${role} ${errMessage} — retrying in ${(delayMs / 1000).toFixed(1)}s…`
+          `[llm] ${role} ${errMessage} — retrying in ${(delayMs / 1000).toFixed(1)}s${switchNote}…`
         )
         await sleep(delayMs, signal)
       }

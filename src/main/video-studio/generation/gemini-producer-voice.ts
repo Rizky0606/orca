@@ -1,4 +1,5 @@
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { waitForPromiseWithSignal } from '../../../shared/concurrency/abort-signal-reason'
@@ -54,6 +55,24 @@ function readHostKey(): string {
   return key
 }
 
+export async function discoverInstalledWhisperModel(): Promise<string | undefined> {
+  const dirs = [
+    process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'OrcaVideoRender', 'whisper') : null,
+    join(homedir(), '.local', 'share', 'OrcaVideoRender', 'whisper')
+  ].filter((entry): entry is string => Boolean(entry))
+  for (const dir of dirs) {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+    const candidate = entries
+      .filter((entry) => entry.isFile() && /^ggml-.*\.bin$/i.test(entry.name))
+      .map((entry) => entry.name)
+      .sort()[0]
+    if (candidate) {
+      return join(dir, candidate)
+    }
+  }
+  return undefined
+}
+
 export async function resolveGeminiProducerVoice(
   deps: VideoEngineProcessDeps,
   voice: GeminiProducerVoice,
@@ -61,7 +80,9 @@ export async function resolveGeminiProducerVoice(
 ) {
   readHostKey()
   const model =
-    process.env.ORCA_VIDEO_STUDIO_WHISPER_MODEL?.trim() || overrides?.whisperModelPath?.trim()
+    process.env.ORCA_VIDEO_STUDIO_WHISPER_MODEL?.trim() ||
+    overrides?.whisperModelPath?.trim() ||
+    (await discoverInstalledWhisperModel())
   const whisper = await deps.resolveCommand('whisper-cli')
   if (
     !model ||

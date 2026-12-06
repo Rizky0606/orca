@@ -134,6 +134,14 @@ export async function collectStandardInstallDirs(
       win32.join(programFiles, 'nodejs')
     )
     pushDefinedDirs(dirs, [
+      localAppData ? win32.join(localAppData, 'OrcaVideoRender', 'ffmpeg') : undefined,
+      localAppData
+        ? win32.join(localAppData, 'OrcaVideoRender', 'node_modules', '.bin')
+        : undefined,
+      localAppData
+        ? win32.join(localAppData, 'OrcaVideoRender', 'whisper', 'runtime', 'Release')
+        : undefined,
+      localAppData ? win32.join(localAppData, 'OrcaVideoRender', 'build-tools') : undefined,
       programFilesX86 ? win32.join(programFilesX86, 'ffmpeg', 'bin') : undefined,
       localAppData ? win32.join(localAppData, 'Programs', 'ffmpeg', 'bin') : undefined,
       localAppData ? win32.join(localAppData, 'Programs', 'ffmpeg') : undefined,
@@ -152,6 +160,10 @@ export async function collectStandardInstallDirs(
     dirs.push('/home/linuxbrew/.linuxbrew/bin', '/usr/local/bin', '/snap/bin')
   }
   pushDefinedDirs(dirs, [
+    home
+      ? posix.join(home, '.local', 'share', 'OrcaVideoRender', 'node_modules', '.bin')
+      : undefined,
+    home ? posix.join(home, '.local', 'share', 'OrcaVideoRender', 'ffmpeg') : undefined,
     home ? posix.join(home, '.local', 'bin') : undefined,
     home ? posix.join(home, '.npm-global', 'bin') : undefined,
     home ? posix.join(home, '.local', 'share', 'pnpm') : undefined

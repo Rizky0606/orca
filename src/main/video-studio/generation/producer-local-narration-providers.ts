@@ -13,6 +13,7 @@ import type { ProducerTtsConfig } from './producer-narration-cache'
 import type { NarrationProvider } from './producer-narration-chain'
 import {
   expandCueToWordTimings,
+  groupWordCuesIntoPhrases,
   parseProducerNarrationCues,
   type NarrationCue
 } from './producer-narration-cues'
@@ -119,20 +120,30 @@ export function createEdgeNarrationProvider(
           deps,
           signal: opts.signal
         })
-        const whisperCues = await tryAlignAudioWithWhisper({
-          text,
-          language: opts.language,
-          audioPath,
-          audioExtension: 'mp3',
-          duration: audioSeconds,
-          directory: opts.directory,
-          ffmpeg: opts.ffmpeg,
-          deps,
-          whisperModelPath: config.gemini.whisperModelPath,
-          signal: opts.signal
-        })
+        const rawSubtitles = await readFile(subtitles, 'utf8').catch(() => '')
+        const parsedSrtCues = rawSubtitles.trim()
+          ? groupWordCuesIntoPhrases(parseProducerNarrationCues(rawSubtitles, audioSeconds))
+          : []
+        const whisperCues =
+          parsedSrtCues.length > 0
+            ? null
+            : await tryAlignAudioWithWhisper({
+                text,
+                language: opts.language,
+                audioPath,
+                audioExtension: 'mp3',
+                duration: audioSeconds,
+                directory: opts.directory,
+                ffmpeg: opts.ffmpeg,
+                deps,
+                whisperModelPath: config.gemini.whisperModelPath,
+                signal: opts.signal
+              })
+        const baseCue: NarrationCue = { start: 0, end: audioSeconds, text }
         const cues =
-          whisperCues ?? parseProducerNarrationCues(await readFile(subtitles, 'utf8'), audioSeconds)
+          parsedSrtCues.length > 0
+            ? parsedSrtCues
+            : (whisperCues ?? [{ ...baseCue, words: expandCueToWordTimings(baseCue) }])
         return {
           provider: 'edge',
           audioRelativePath,

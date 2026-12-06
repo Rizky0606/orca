@@ -1,4 +1,12 @@
-import { ChevronDown, ChevronRight, Download, Play, Sparkles, Square } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Square
+} from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -43,6 +51,15 @@ export function VideoStudioRenderSection({
     job?.status === 'queued' || job?.status === 'checking' || job?.status === 'rendering'
   const logsExpanded = logsToggle ?? (isRunning || job?.status === 'failed')
   const sortedRenders = project ? [...project.renders].toReversed() : []
+  const selectedRender =
+    sortedRenders.find((render) => render.id === production.selectedRenderId) ?? sortedRenders[0]
+  const isPortraitPreview = selectedRender
+    ? selectedRender.height > selectedRender.width
+    : project?.aspectRatio === '9:16'
+  const hasStagesToRestart =
+    !isRunning &&
+    sortedRenders.length === 0 &&
+    Boolean(production.composition?.generationStages?.length)
   const bots = production.composition?.producerBots
   const models = production.composition?.generationModels
   const botId = bots?.[0]?.id
@@ -52,10 +69,11 @@ export function VideoStudioRenderSection({
   const disableGenerate =
     !engineReady || isRunning || busy || production.busyAction !== null || missingProducer
 
-  function triggerAutoGenerate() {
+  function triggerAutoGenerate(restart = false) {
     const generation: VideoStudioGeneration = {
       ...(botId ? { botId } : modelId ? { modelId } : {}),
-      idea: { mode: 'auto' }
+      idea: { mode: 'auto' },
+      ...(restart ? { resumeFromStage: 'generate_research' as const } : {})
     }
     if (onAutoGenerate) {
       onAutoGenerate(generation)
@@ -66,7 +84,7 @@ export function VideoStudioRenderSection({
 
   return (
     <div className="grid min-w-0 gap-4">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         {isRunning ? (
           <Button
             type="button"
@@ -78,15 +96,29 @@ export function VideoStudioRenderSection({
             {t('videoStudio.cancelRender', 'Cancel')}
           </Button>
         ) : (
-          <Button
-            type="button"
-            disabled={disableGenerate}
-            className="min-h-11 @lg:min-h-9"
-            onClick={triggerAutoGenerate}
-          >
-            <Sparkles aria-hidden="true" className="size-4" />
-            {t('videoStudio.autoGenerateVideo', 'Auto Generate Video')}
-          </Button>
+          <>
+            <Button
+              type="button"
+              disabled={disableGenerate}
+              className="min-h-11 @lg:min-h-9"
+              onClick={() => triggerAutoGenerate(false)}
+            >
+              <Sparkles aria-hidden="true" className="size-4" />
+              {t('videoStudio.autoGenerateVideo', 'Auto Generate Video')}
+            </Button>
+            {hasStagesToRestart ? (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={disableGenerate}
+                className="min-h-11 @lg:min-h-9"
+                onClick={() => triggerAutoGenerate(true)}
+              >
+                <RotateCcw aria-hidden="true" className="size-4" />
+                {t('videoStudio.startOver', 'Start over')}
+              </Button>
+            ) : null}
+          </>
         )}
       </div>
 
@@ -175,7 +207,11 @@ export function VideoStudioRenderSection({
           {production.videoUrl ? (
             <video
               controls
-              className="aspect-video w-full rounded-md border border-border bg-background"
+              className={
+                isPortraitPreview
+                  ? 'mx-auto aspect-[9/16] max-h-136 w-auto rounded-md border border-border bg-background'
+                  : 'aspect-video w-full rounded-md border border-border bg-background'
+              }
               src={production.videoUrl}
             />
           ) : null}
