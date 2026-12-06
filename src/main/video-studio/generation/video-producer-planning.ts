@@ -105,9 +105,9 @@ export async function directProducerVideo(params: {
   )
   const claims = research.claims?.slice(0, 24)
   const shape =
-    'Return {title,idea,language:"id"|"en",shots:[{heading,narration,action,assetIds:[id],evidence:[sourceId],transitionIn:"cut"|"fade"|"match-cut"|"wipe-object"|"push",beat?,mappingRef?,chart?}]}. Use 2–12 shots according to the target length, headings up to 68 chars, 1–2 short sentences per shot (max 250 chars). Asset IDs are lowercase letters, digits and hyphens, beginning with a letter. Repeat an asset ID when it is the same object; prefer match-cut when the same object continues across shots.'
+    'Return {title,idea,language:"id"|"en",shots:[{heading,narration,action,assetIds:[id],evidence:[sourceId],transitionIn:"cut"|"fade"|"match-cut"|"wipe-object"|"push",beat?,mappingRef?,chart?}]}. Use 2–16 shots according to the target length (for >60s explainers, use 10–14 brisk 5–7s micro-beats), headings up to 68 chars, 1–2 short sentences per shot (max 250 chars). Asset IDs are lowercase letters, digits and hyphens, beginning with a letter. Repeat an asset ID when it is the same object; prefer match-cut when the same object continues across shots.'
   const delivery =
-    'Write narration exactly as it should be spoken, with numbers spelled out and no directions or acronyms requiring expansion. For functional explanations show the consequence, cut to the mechanism, then retest in the original framing. For modular assembly reuse the same object and tie counters to the actual placements.'
+    'Write narration exactly as it should be spoken, with numbers spelled out and no directions or acronyms requiring expansion. Open with a sharp curiosity question ("Kenapa...", "Mengapa...", or "Bagaimana..." in Indonesian) bridged by "Mari kita cari tahu!" into a concrete everyday physical analogy, reveal the real internal mechanism and breakPoint twist, then return to the opening framing as a bookend closing. For modular assembly reuse the same object and tie counters to the actual placements.'
   const directed = await requestValidatedProducerJson({
     request,
     role: 'director',

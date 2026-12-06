@@ -166,6 +166,7 @@ export function runVideoProducerJob(
         await catalog.update({
           id: project.id,
           changes: {
+            title: prepared.project.title,
             durationSeconds: prepared.project.durationSeconds,
             workflowStage: 'production'
           }
@@ -176,6 +177,7 @@ export function runVideoProducerJob(
           projectDir,
           renderId,
           consent: options.generation?.visionConsent,
+          autoFinalize: true,
           deps: engineDeps,
           signal,
           render: (id, outputQuality, check) => render(prepared.project, id, outputQuality, check),

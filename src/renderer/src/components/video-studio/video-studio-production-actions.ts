@@ -59,7 +59,8 @@ export type VideoStudioProductionController = {
   stopPreview: () => void
   startRender: (
     quality: VideoStudioStartRenderParams['quality'],
-    options?: VideoStudioRenderOptions
+    options?: VideoStudioRenderOptions,
+    projectIdOverride?: string
   ) => void
   cancelRender: () => void
   selectRender: (renderId: string) => void

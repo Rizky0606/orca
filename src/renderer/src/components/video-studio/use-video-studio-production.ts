@@ -4,7 +4,6 @@ import {
   cancelVideoStudioRenderForTarget,
   checkVideoStudioCompositionForTarget,
   getVideoStudioCompositionStateForTarget,
-  probeVideoStudioEnginesForTarget,
   scaffoldVideoStudioCompositionForTarget,
   startVideoStudioPreviewForTarget,
   startVideoStudioRenderForTarget,
@@ -15,10 +14,10 @@ import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host
 import type { VideoStudioProject } from '../../../../shared/video-studio/video-studio-project'
 import type {
   VideoStudioCompositionState,
-  VideoStudioEngineStatus,
   VideoStudioPreviewState,
   VideoStudioRenderJobSnapshot
 } from '../../../../shared/video-studio/video-studio-rpc-contract'
+import { useVideoStudioEngineProbe } from './use-video-studio-engine-probe'
 import {
   loadProductionRenderVideo,
   mapProductionRpcError,
@@ -32,48 +31,7 @@ import {
   type VideoStudioProductionController
 } from './video-studio-production-actions'
 
-export type { VideoStudioProductionController }
-
-export function useVideoStudioEngineProbe(
-  target: RuntimeClientTarget,
-  pairingRevision: number | undefined
-): {
-  engines: VideoStudioEngineStatus[] | null
-  probingEngines: boolean
-  reprobeEngines: () => void
-} {
-  const [engines, setEngines] = useState<VideoStudioEngineStatus[] | null>(null)
-  const [probingEngines, setProbingEngines] = useState(true)
-  const [probeTrigger, setProbeTrigger] = useState(0)
-
-  useEffect(() => {
-    let cancelled = false
-    void probeVideoStudioEnginesForTarget(target, pairingRevision)
-      .then((res) => {
-        if (!cancelled) {
-          setEngines(res.engines)
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) {
-          setProbingEngines(false)
-        }
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [target, pairingRevision, probeTrigger])
-
-  return {
-    engines,
-    probingEngines,
-    reprobeEngines: () => {
-      setProbingEngines(true)
-      setProbeTrigger((n) => n + 1)
-    }
-  }
-}
+export { useVideoStudioEngineProbe, type VideoStudioProductionController }
 
 export function useVideoStudioProduction(params: {
   hostId: ExecutionHostId
@@ -103,9 +61,31 @@ export function useVideoStudioProduction(params: {
   const [compRefreshTick, setCompRefreshTick] = useState(0)
 
   const projectId = project?.id
+  const loadRender = (renderId: string, downloadName?: string) => {
+    if (projectId) {
+      loadProductionRenderVideo({
+        t,
+        target,
+        pairingRevision,
+        projectId,
+        renderId,
+        downloadName,
+        videoUrlRef,
+        isMounted: () => mounted.current,
+        setBusy: setBusyAction,
+        setSelectedRenderId,
+        setError,
+        setLoadingVideo,
+        setVideoUrl
+      })
+    }
+  }
   const handleFinishedRender = useEffectEvent((finished: VideoStudioRenderJobSnapshot) => {
     setCompRefreshTick((tick) => tick + 1)
     onRenderFinished(finished)
+    if (finished.record && projectId) {
+      loadRender(finished.record.id)
+    }
   })
 
   useEffect(() => {
@@ -155,29 +135,14 @@ export function useVideoStudioProduction(params: {
     })
   }, [target, pairingRevision, projectId])
 
-  const loadRender = (renderId: string, downloadName?: string) => {
-    if (!projectId) {
-      return
-    }
-    loadProductionRenderVideo({
-      t,
-      target,
-      pairingRevision,
-      projectId,
-      renderId,
-      downloadName,
-      videoUrlRef,
-      isMounted: () => mounted.current,
-      setBusy: setBusyAction,
-      setSelectedRenderId,
-      setError,
-      setLoadingVideo,
-      setVideoUrl
-    })
-  }
-
-  const runAction = (action: string, work: (id: string) => Promise<void>, reportError = true) => {
-    if (!projectId) {
+  const runAction = (
+    action: string,
+    work: (id: string) => Promise<void>,
+    reportError = true,
+    projectIdOverride?: string
+  ) => {
+    const id = projectIdOverride ?? projectId
+    if (!id) {
       return
     }
     if (reportError) {
@@ -187,7 +152,7 @@ export function useVideoStudioProduction(params: {
       setBusyAction,
       () => mounted.current,
       action,
-      () => work(projectId)
+      () => work(id)
     ).catch((reason: unknown) => {
       if (reportError && mounted.current) {
         setError(mapProductionRpcError(t, reason))
@@ -274,22 +239,27 @@ export function useVideoStudioProduction(params: {
         },
         false
       ),
-    startRender: (quality, options) =>
-      runAction('render', async (id) => {
-        const { job: started } = await startVideoStudioRenderForTarget(
-          target,
-          { projectId: id, quality, ...options },
-          pairingRevision
-        )
-        if (mounted.current) {
-          setJob((current) =>
-            current &&
-            (current.renderId === started.renderId || current.startedAt > started.startedAt)
-              ? current
-              : started
+    startRender: (quality, options, projectIdOverride) =>
+      runAction(
+        'render',
+        async (id) => {
+          const { job: started } = await startVideoStudioRenderForTarget(
+            target,
+            { projectId: id, quality, ...options },
+            pairingRevision
           )
-        }
-      }),
+          if (mounted.current && id === projectId) {
+            setJob((current) =>
+              current &&
+              (current.renderId === started.renderId || current.startedAt > started.startedAt)
+                ? current
+                : started
+            )
+          }
+        },
+        true,
+        projectIdOverride
+      ),
     cancelRender: () => {
       if (projectId) {
         void cancelVideoStudioRenderForTarget(target, { projectId }, pairingRevision).catch(

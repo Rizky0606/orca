@@ -22,10 +22,9 @@ Reference analysis (optional), topic discovery and scoring (`topic-scout`, `idea
 
 ## Generate the video
 
-- In Orca, open **Production** in Video Studio, pick a **Video Producer** bot or a configured host AI model, choose the narration provider, and click **Auto Generate Video**. If a previous run stopped partway, use **Resume from** in the Generation stages panel.
-- For a draft sent from General Chat, open its Production tab and use the same action. The project keeps the research brief and sources and archives the draft script and storyboard.
+- In Orca, open **Video Studio** and click **Auto Generate Video**. Orca automatically creates a `9:16` `75s` `30fps` project, injects the permanent `cari-tahu-hook-analogy` skill into every production stage, selects the first Video Producer bot (or configured host model) and automatic TTS fallback chain (`gemini -> edge -> kokoro`), applies the original **Midnight Lab HUD** visual template (`overlayStyle: "lab-hud"`, `lightingPreset: "midnight-lab"`), masters audio to `-14 LUFS`, runs HyperFrames Chromium verification, and renders the final `delivery` MP4 straight to the embedded player.
 - From a source checkout, run:
-  `pnpm exec tsx config/scripts/video-studio/generate-motion3d.mts (--prompt "<brief>" | --topic-from-queue <queue.json>) --seconds 45 [--output <directory>] [--resume <dir>] [--from-stage <stage>] [--profile draft|final]`
+  `pnpm exec tsx config/scripts/video-studio/generate-motion3d.mts (--prompt "<brief>" | --topic-from-queue <queue.json>) --seconds 75 [--output <directory>] [--resume <dir>] [--from-stage <stage>] [--profile draft|final]`
 - Export publish metadata (title, description with source citations, tags, human-approval flag) with:
   `pnpm exec tsx config/scripts/video-studio/export-publish-metadata.mts --project <projectDir>`
 - The host needs HyperFrames, Chrome, FFmpeg, FFprobe, and at least one TTS provider (`edge-tts`, Gemini + `whisper-cli`, or Kokoro). Indonesian and English are supported.

@@ -39,7 +39,7 @@ function compatible(bot: Bot): boolean {
 }
 
 export function listVideoProducerBots(runtime: OrcaRuntimeService): { id: string; name: string }[] {
-  return runtime.bots.enabled()
+  return runtime.bots?.enabled()
     ? runtime.bots
         .list()
         .filter(compatible)

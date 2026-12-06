@@ -155,6 +155,7 @@ function Catalog({
           retry: noop,
           refresh: noop,
           saveProject: async () => false,
+          createAutoProject: async () => null,
           deleteProject: async () => false
         }}
         production={production ?? makeProduction()}

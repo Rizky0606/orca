@@ -25,6 +25,7 @@ export async function renderVideoProducerDraft(
     projectDir?: string
     renderId: string
     consent?: string
+    autoFinalize?: boolean
     signal: AbortSignal
     render: (
       id: string,
@@ -42,6 +43,7 @@ export async function renderVideoProducerDraft(
     prepared,
     projectDir,
     consent,
+    autoFinalize = false,
     deps,
     signal,
     render,
@@ -55,6 +57,12 @@ export async function renderVideoProducerDraft(
   let check = prepared.check
   let scenes = prepared.reviewScenes
   let id = params.renderId
+  if (autoFinalize && !model) {
+    stage('producer_render_final', 0)
+    const final = await render(id, 'delivery', check)
+    signal.throwIfAborted()
+    return finalizeProducerRender(final, revision, 'approved', params)
+  }
   for (let attempt = 0; ; attempt++) {
     stage('producer_render_draft', 0)
     const record = await render(id, 'draft', check)
@@ -123,13 +131,18 @@ export async function renderVideoProducerDraft(
         continue
       }
     }
-    if (technicalError || review.status !== 'passed') {
+    if (technicalError || (review.status !== 'passed' && !autoFinalize)) {
       return draft
     }
     stage('producer_render_final', 0)
     const final = await render(randomUUID(), 'delivery', check)
     signal.throwIfAborted()
-    return finalizeProducerRender(final, revision, 'passed', params)
+    return finalizeProducerRender(
+      final,
+      revision,
+      review.status === 'passed' ? 'passed' : 'approved',
+      params
+    )
   }
 }
 

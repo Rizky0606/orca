@@ -14,6 +14,7 @@ import type {
   VideoStudioCreateProjectParams,
   VideoStudioListProjectsResult
 } from '../../../../shared/video-studio/video-studio-rpc-contract'
+import { AUTO_GENERATE_PROJECT_DEFAULTS } from './video-studio-draft'
 import { useVideoStudioSelection } from './video-studio-selection'
 
 async function runWithMutationFlag(
@@ -181,6 +182,22 @@ export function useVideoStudioController(
           ? updateVideoStudioProjectForTarget(target, { id, changes: fields }, pairingRevision)
           : createVideoStudioProjectForTarget(target, fields, pairingRevision)
       )
+    },
+    async createAutoProject(title?: string): Promise<string | null> {
+      let createdId: string | null = null
+      const ok = await mutate(async () => {
+        const result = await createVideoStudioProjectForTarget(
+          target,
+          {
+            ...AUTO_GENERATE_PROJECT_DEFAULTS,
+            title: title?.trim() || AUTO_GENERATE_PROJECT_DEFAULTS.title
+          },
+          pairingRevision
+        )
+        createdId = result.projectId
+        return result
+      })
+      return ok ? createdId : null
     },
     deleteProject(id: string) {
       return mutate(() => deleteVideoStudioProjectForTarget(target, { id }, pairingRevision), true)

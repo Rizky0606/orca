@@ -1,21 +1,10 @@
-import { RotateCcw } from 'lucide-react'
-import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
 import { useTranslate } from '@/i18n/use-translate'
-import {
-  Motion3dGenerationStageSchema,
-  type Motion3dGenerationStage,
-  type VideoStudioProjectMetricsSummary,
-  type VideoStudioScriptScoreSummary,
-  type VideoStudioStageCheckpointSummary
+import type {
+  Motion3dGenerationStage,
+  VideoStudioProjectMetricsSummary,
+  VideoStudioScriptScoreSummary,
+  VideoStudioStageCheckpointSummary
 } from '../../../../shared/video-studio/video-studio-generation-contract'
 
 function stageShortLabel(
@@ -32,7 +21,7 @@ function stageShortLabel(
     case 'generate_script':
       return t('videoStudio.stageBeatScript', 'Beat script')
     case 'generate_idea':
-      return t('videoStudio.stageIdea', 'Director plan')
+      return t('videoStudio.stageIdea', 'Script')
     case 'generate_assets':
       return t('videoStudio.stageAssets', 'Assets')
     case 'generate_narration':
@@ -64,87 +53,33 @@ function statusVariant(
 export function VideoStudioStageCheckpoints({
   stages,
   scriptScore,
-  metricsSummary,
-  disabled,
-  onResume
+  metricsSummary
 }: {
   stages: readonly VideoStudioStageCheckpointSummary[]
   scriptScore?: VideoStudioScriptScoreSummary
   metricsSummary?: VideoStudioProjectMetricsSummary
-  disabled: boolean
-  onResume: (stage: Motion3dGenerationStage) => void
+  disabled?: boolean
+  onResume?: (stage: Motion3dGenerationStage) => void
 }) {
   const t = useTranslate()
-  const defaultStage =
-    stages.find((entry) => entry.status === 'failed' || entry.status === 'invalidated')?.stage ??
-    stages.find((entry) => entry.status === 'pending')?.stage ??
-    stages[0]?.stage
-  const [selectedStage, setSelectedStage] = useState<Motion3dGenerationStage | undefined>(
-    defaultStage
-  )
-  const activeStage =
-    selectedStage && stages.some((entry) => entry.stage === selectedStage)
-      ? selectedStage
-      : defaultStage
 
-  if (!stages.length || !activeStage) {
+  if (!stages.length) {
     return null
   }
 
   return (
     <div className="grid gap-2.5 rounded-md border border-border bg-background p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium">
-            {t('videoStudio.stageCheckpointsTitle', 'Generation stages')}
-          </span>
-          {scriptScore ? (
-            <Badge variant={scriptScore.passed ? 'secondary' : 'warning'}>
-              {t('videoStudio.scriptScoreBadge', 'Script {{score}}/10', {
-                score: scriptScore.average.toFixed(1)
-              })}
-            </Badge>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={activeStage}
-            disabled={disabled}
-            onValueChange={(value) => {
-              const parsed = Motion3dGenerationStageSchema.safeParse(value)
-              if (parsed.success) {
-                setSelectedStage(parsed.data)
-              }
-            }}
-          >
-            <SelectTrigger
-              aria-label={t('videoStudio.resumeStageSelect', 'Stage to resume from')}
-              className="min-h-11 min-w-36 @lg:min-h-8"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent position="popper">
-              {stages.map((entry) => (
-                <SelectItem key={entry.stage} value={entry.stage}>
-                  {stageShortLabel(t, entry.stage)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={disabled}
-            className="min-h-11 @lg:min-h-8"
-            onClick={() => onResume(activeStage)}
-          >
-            <RotateCcw aria-hidden="true" className="size-3.5" />
-            {t('videoStudio.resumeFromStage', 'Resume from {{stage}}', {
-              stage: stageShortLabel(t, activeStage)
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium">
+          {t('videoStudio.stageCheckpointsTitle', 'Generation stages')}
+        </span>
+        {scriptScore ? (
+          <Badge variant={scriptScore.passed ? 'secondary' : 'warning'}>
+            {t('videoStudio.scriptScoreBadge', 'Script {{score}}/10', {
+              score: scriptScore.average.toFixed(1)
             })}
-          </Button>
-        </div>
+          </Badge>
+        ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         {stages.map((entry) => (

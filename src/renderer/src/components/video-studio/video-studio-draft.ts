@@ -9,15 +9,24 @@ export type VideoStudioDraft = Omit<ProjectFields, 'durationSeconds'> & {
   durationSeconds: string
 }
 
+export const AUTO_GENERATE_PROJECT_DEFAULTS: ProjectFields = {
+  title: 'Auto Video',
+  prompt: '',
+  aspectRatio: '9:16',
+  durationSeconds: 75,
+  workflowStage: 'production',
+  engine: 'hyperframes',
+  fps: DEFAULT_FPS
+}
+
 const defaults: ProjectFields = {
   title: '',
   prompt: '',
-  aspectRatio: '16:9',
-  durationSeconds: 30,
-  workflowStage: 'research',
+  aspectRatio: '9:16',
+  durationSeconds: 75,
+  workflowStage: 'production',
   engine: 'hyperframes',
-  fps: DEFAULT_FPS,
-  styleProfileId: 'technical-explainer-01'
+  fps: DEFAULT_FPS
 }
 
 export function videoStudioDraft(project: ProjectFields = defaults): VideoStudioDraft {

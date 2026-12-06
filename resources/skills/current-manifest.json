@@ -52,16 +52,16 @@
     {
       "name": "motion-graphics-3d",
       "sourcePath": "skills/motion-graphics-3d",
-      "packageDigest": "71343aba3dd370bd20a6a7b00f286d861fbffcf5294e100f28ce38fb1ad9b434",
+      "packageDigest": "f242366575b90fd59212469bb9d34f708b12a7c7ba4be6a0d632c79a6a0c5c97",
       "files": [
         {
           "path": "SKILL.md",
-          "size": 7970,
+          "size": 8122,
           "executable": false,
           "classification": "text",
-          "exactSha256": "f1ef49ba5a835df9c36fb8d98ad519ad44d994a5c3d6420397cb7ed80117ad63",
-          "textNormalizedSha256": "f1ef49ba5a835df9c36fb8d98ad519ad44d994a5c3d6420397cb7ed80117ad63",
-          "identitySha256": "f1ef49ba5a835df9c36fb8d98ad519ad44d994a5c3d6420397cb7ed80117ad63"
+          "exactSha256": "cd9872fec88f678b12eb75bdd125c8efc0b3bec63ab01fcf7ea3ff4301d74b44",
+          "textNormalizedSha256": "cd9872fec88f678b12eb75bdd125c8efc0b3bec63ab01fcf7ea3ff4301d74b44",
+          "identitySha256": "cd9872fec88f678b12eb75bdd125c8efc0b3bec63ab01fcf7ea3ff4301d74b44"
         }
       ]
     },

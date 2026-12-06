@@ -24,7 +24,7 @@ export function producerBotForRender(
   projectId: string,
   options: VideoStudioRenderOptions
 ) {
-  const { botId, visionConsent, references, narration } = options.generation ?? {}
+  const { botId, modelId, visionConsent, references, narration } = options.generation ?? {}
   if (references && !canRunVideoProducer(context)) {
     throw new InvalidArgumentError('Only the local desktop owner can attach host video files.')
   }
@@ -44,8 +44,14 @@ export function producerBotForRender(
   if (options.approveDraftRenderId && !canRunVideoProducer(context) && !pairedWindow) {
     throw new InvalidArgumentError('Draft approval requires an Orca desktop window.')
   }
-  return botId
-    ? (jobId: string) => createVideoProducerSession(context.runtime, botId, projectId, jobId)
+  const resolvedBotId =
+    botId ??
+    (options.generate3d && !modelId && canRunVideoProducer(context)
+      ? listVideoProducerBots(context.runtime)[0]?.id
+      : undefined)
+  return resolvedBotId
+    ? (jobId: string) =>
+        createVideoProducerSession(context.runtime, resolvedBotId, projectId, jobId)
     : undefined
 }
 

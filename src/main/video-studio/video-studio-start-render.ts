@@ -77,7 +77,7 @@ export async function startVerifiedProjectRender(
       renderId,
       kind: 'render',
       engine: project.engine,
-      quality: generate3d ? 'draft' : quality,
+      quality: generate3d ? 'delivery' : quality,
       status: 'rendering',
       ...(generate3d ? { stageLabel: 'generate_research' } : { progressPercent: 0 }),
       checkResult: lastCheck,

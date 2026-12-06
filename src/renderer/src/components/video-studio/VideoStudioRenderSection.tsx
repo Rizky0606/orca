@@ -1,29 +1,15 @@
-import { Box, ChevronDown, ChevronRight, Download, Film, Play, Square } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download, Play, Sparkles, Square } from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
 import { useTranslate } from '@/i18n/use-translate'
-import {
-  VideoStudioRenderQualitySchema,
-  type VideoStudioProject,
-  type VideoStudioRenderQuality
-} from '../../../../shared/video-studio/video-studio-project'
+import type { VideoStudioGeneration } from '../../../../shared/video-studio/video-studio-generation-contract'
+import type { VideoStudioProject } from '../../../../shared/video-studio/video-studio-project'
 import type { VideoStudioProductionController } from './use-video-studio-production'
-import { mapAuto3dError } from './video-studio-production-errors'
-import { VideoStudioRenderReview } from './VideoStudioRenderReview'
-import { VideoStudioGenerationForm } from './VideoStudioGenerationForm'
-import { VideoStudioProducerDraftReview } from './VideoStudioProducerDraftReview'
-import { VideoStudioStageCheckpoints } from './VideoStudioStageCheckpoints'
 import { formatJobStage } from './video-studio-job-label'
+import { mapAuto3dError } from './video-studio-production-errors'
+import { VideoStudioStageCheckpoints } from './VideoStudioStageCheckpoints'
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) {
@@ -39,84 +25,47 @@ export function VideoStudioRenderSection({
   project,
   production,
   engineReady,
-  isEmptyProject
+  busy = false,
+  onAutoGenerate
 }: {
-  project: VideoStudioProject
+  project?: VideoStudioProject
   production: VideoStudioProductionController
   engineReady: boolean
-  isEmptyProject: boolean
+  isEmptyProject?: boolean
+  busy?: boolean
+  onAutoGenerate?: (generation: VideoStudioGeneration) => void
 }) {
   const t = useTranslate()
-  const [quality, setQuality] = useState<VideoStudioRenderQuality>('looks')
   const [logsExpanded, setLogsExpanded] = useState(false)
 
   const job = production.job
-  const fromResearch = production.composition?.canGenerate3dFromResearch === true
-  const fromDraft = production.composition?.canGenerate3dFromDraft === true
-  const canGenerate3d = isEmptyProject || fromResearch || fromDraft
-  const generationModels = production.composition?.generationModels
   const isRunning =
     job?.status === 'queued' || job?.status === 'checking' || job?.status === 'rendering'
-  const canRender =
-    engineReady &&
-    !isRunning &&
-    production.busyAction === null &&
-    production.checkResult?.productionGate?.allowed === true &&
-    !production.checkResult.stale &&
-    !production.composition?.checkStale
-  const sortedRenders = [...project.renders].toReversed()
-  const latestProducer = project.renders.findLast(({ producer }) => producer)
-  const producerProject = Boolean(latestProducer || production.composition?.producerProject)
-  const draft = latestProducer?.producer?.kind === 'draft' ? latestProducer : undefined
+  const sortedRenders = project ? [...project.renders].toReversed() : []
+  const bots = production.composition?.producerBots
+  const models = production.composition?.generationModels
+  const botId = bots?.[0]?.id
+  const modelId = botId ? undefined : models?.[0]
+  const missingProducer =
+    bots !== undefined && bots.length === 0 && models !== undefined && models.length === 0
+  const disableGenerate =
+    !engineReady || isRunning || busy || production.busyAction !== null || missingProducer
+
+  function triggerAutoGenerate() {
+    const generation: VideoStudioGeneration = {
+      ...(botId ? { botId } : modelId ? { modelId } : {}),
+      idea: { mode: 'auto' }
+    }
+    if (onAutoGenerate) {
+      onAutoGenerate(generation)
+      return
+    }
+    production.startRender('delivery', { generate3d: true, generation })
+  }
 
   return (
-    <div className="grid min-w-0 gap-4 border-t border-border pt-4">
-      {canGenerate3d && generationModels ? (
-        <VideoStudioGenerationForm
-          key={project.id}
-          models={generationModels}
-          bots={production.composition?.producerBots}
-          vision={production.composition?.creativeVision}
-          editableIdea={isEmptyProject}
-          initialIdea={project.prompt.trim() || project.title}
-          disabled={!engineReady || isRunning || production.busyAction !== null}
-          onGenerate={(generation) =>
-            production.startRender('looks', { generate3d: true, generation })
-          }
-        />
-      ) : null}
-      <div className="flex flex-wrap items-end gap-3 empty:hidden">
-        {!canGenerate3d && !producerProject ? (
-          <div className="grid min-w-36 gap-1.5">
-            <Label htmlFor="vs-render-quality">{t('videoStudio.renderQuality', 'Quality')}</Label>
-            <Select
-              value={quality}
-              disabled={!engineReady || isRunning}
-              onValueChange={(value) => {
-                const parsed = VideoStudioRenderQualitySchema.safeParse(value)
-                if (parsed.success) {
-                  setQuality(parsed.data)
-                }
-              }}
-            >
-              <SelectTrigger id="vs-render-quality" className="min-h-11 @lg:min-h-9">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                <SelectItem value="draft" className="min-h-11 sm:min-h-8">
-                  {t('videoStudio.qualityDraft', 'Draft (fast)')}
-                </SelectItem>
-                <SelectItem value="looks" className="min-h-11 sm:min-h-8">
-                  {t('videoStudio.qualityLooks', 'Looks (standard)')}
-                </SelectItem>
-                <SelectItem value="delivery" className="min-h-11 sm:min-h-8">
-                  {t('videoStudio.qualityDelivery', 'Delivery (high)')}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        ) : null}
-
+    <div className="grid min-w-0 gap-4">
+      <div className="flex flex-wrap items-center gap-3">
         {isRunning ? (
           <Button
             type="button"
@@ -127,81 +76,34 @@ export function VideoStudioRenderSection({
             <Square aria-hidden="true" className="size-4" />
             {t('videoStudio.cancelRender', 'Cancel')}
           </Button>
-        ) : canGenerate3d && !generationModels ? (
+        ) : (
           <Button
             type="button"
-            aria-describedby="vs-generate-3d-description"
-            disabled={!engineReady || production.busyAction !== null}
+            disabled={disableGenerate}
             className="min-h-11 @lg:min-h-9"
-            onClick={() => production.startRender('looks', { generate3d: true })}
+            onClick={triggerAutoGenerate}
           >
-            <Box aria-hidden="true" className="size-4" />
-            {t('videoStudio.generate3dVideo', 'Generate 3D video')}
+            <Sparkles aria-hidden="true" className="size-4" />
+            {t('videoStudio.autoGenerateVideo', 'Auto Generate Video')}
           </Button>
-        ) : !canGenerate3d ? (
-          <Button
-            type="button"
-            disabled={!canRender}
-            className="min-h-11 @lg:min-h-9"
-            onClick={() => production.startRender(producerProject ? 'draft' : quality)}
-          >
-            <Film aria-hidden="true" className="size-4" />
-            {producerProject
-              ? t('videoStudio.renderReviewDraft', 'Render review draft')
-              : t('videoStudio.renderMp4', 'Render MP4')}
-          </Button>
-        ) : null}
+        )}
       </div>
+
+      {missingProducer ? (
+        <p className="text-xs text-muted-foreground">
+          {t(
+            'videoStudio.createProducerBot',
+            'In Bots, create a Video Producer using the Video Producer template, then refresh this project.'
+          )}
+        </p>
+      ) : null}
 
       {production.composition?.generationStages?.length ? (
         <VideoStudioStageCheckpoints
           stages={production.composition.generationStages}
           scriptScore={production.composition.scriptScore}
           metricsSummary={production.composition.metricsSummary}
-          disabled={!engineReady || isRunning || production.busyAction !== null}
-          onResume={(resumeFromStage) =>
-            production.startRender('looks', {
-              generate3d: true,
-              generation: { resumeFromStage }
-            })
-          }
         />
-      ) : null}
-
-      {draft && !isRunning ? (
-        <VideoStudioProducerDraftReview
-          draft={draft}
-          fingerprint={production.composition?.currentInputFingerprint}
-          canRender={canRender}
-          onPlay={() => production.selectRender(draft.id)}
-          onApprove={() => production.startRender('delivery', { approveDraftRenderId: draft.id })}
-        />
-      ) : null}
-
-      {canGenerate3d && (!isEmptyProject || !generationModels) ? (
-        <p id="vs-generate-3d-description" className="text-xs text-muted-foreground">
-          {fromResearch
-            ? t(
-                'videoStudio.generate3dResearchDescription',
-                'Build a 3D video from this research. Orca keeps the original brief and sources, and saves a copy of the draft script and storyboard. The host sends research context to the text model and narration text to Edge TTS.'
-              )
-            : fromDraft
-              ? t(
-                  'videoStudio.generate3dDraftDescription',
-                  'Apply the selected OpenMotion preset and keep a copy of the draft. The host sends draft context to the text model and narration text to Edge TTS.'
-                )
-              : t(
-                  'videoStudio.generate3dDescription',
-                  'Create an idea, script, narration, and 3D MP4 in an empty project. The host sends your prompt or title to the configured text model and narration text to Edge TTS.'
-                )}
-        </p>
-      ) : !canGenerate3d && !production.checkResult ? (
-        <p className="text-xs text-muted-foreground">
-          {t(
-            'videoStudio.validationRequiredError',
-            'Run a complete check before rendering this composition.'
-          )}
-        </p>
       ) : null}
 
       {job ? (
@@ -268,6 +170,13 @@ export function VideoStudioRenderSection({
           <h4 className="text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
             {t('videoStudio.renderOutputs', 'Rendered outputs')}
           </h4>
+          {production.videoUrl ? (
+            <video
+              controls
+              className="aspect-video w-full rounded-md border border-border bg-background"
+              src={production.videoUrl}
+            />
+          ) : null}
           <ul className="grid gap-2">
             {sortedRenders.map((render) => {
               const selected = production.selectedRenderId === render.id
@@ -319,26 +228,10 @@ export function VideoStudioRenderSection({
                       {t('videoStudio.saveMp4', 'Save MP4')}
                     </Button>
                   </div>
-                  <VideoStudioRenderReview
-                    render={render}
-                    prepareRepairWorkspace={production.prepareRepairWorkspace}
-                    onRenderSample={
-                      canRender && [24, 25, 30, 60].includes(project.fps)
-                        ? (range) => production.startRender('draft', range)
-                        : undefined
-                    }
-                  />
                 </li>
               )
             })}
           </ul>
-          {production.videoUrl ? (
-            <video
-              controls
-              className="aspect-video w-full rounded-md border border-border bg-background"
-              src={production.videoUrl}
-            />
-          ) : null}
         </div>
       ) : null}
     </div>

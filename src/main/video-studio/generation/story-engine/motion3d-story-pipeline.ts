@@ -69,10 +69,10 @@ export async function runMotion3dStoryPipeline(params: {
       })
     : undefined
 
-  const ideaInput = generation?.idea ?? {
-    mode: 'manual' as const,
-    text: project.prompt.trim() || project.title
-  }
+  const manualBrief = project.prompt.trim()
+  const ideaInput =
+    generation?.idea ??
+    (manualBrief ? { mode: 'manual' as const, text: manualBrief } : { mode: 'auto' as const })
   const newResearch = research
     ? undefined
     : await runCheckpointedStage({

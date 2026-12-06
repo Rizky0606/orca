@@ -4018,7 +4018,9 @@
     }
   },
   "videoStudio": {
-    "stageIdea": "Script"
+    "scaffoldComposition": "Scaffold composition",
+    "startPreview": "Start preview",
+    "stopPreview": "Stop preview"
   },
   "workspace": {
     "links": {

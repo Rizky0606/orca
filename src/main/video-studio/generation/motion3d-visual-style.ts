@@ -112,6 +112,17 @@ function inferLightingPresetFromStyle(style: StyleProfile): LightingPresetId {
   return 'studio-warm'
 }
 
+export const MIDNIGHT_LAB_HUD_VISUAL_DEFAULTS: Motion3dVisualDefaults = {
+  background: '#0b1120',
+  ground: { color: '#111b30', height: 0 },
+  grid: { enabled: true, color: '#243554', opacity: 0.32, cellSize: 0.7, size: 24 },
+  lightingPreset: 'midnight-lab',
+  renderMode: 'standard',
+  overlayStyle: 'lab-hud',
+  postProcess: { bloom: true, depthOfField: false },
+  draftMode: false
+}
+
 export function resolveMotion3dVisualDefaults(params: {
   styleProfile?: StyleProfile | null
   quality?: VideoStudioRenderQuality
@@ -130,10 +141,10 @@ export function resolveMotion3dVisualDefaults(params: {
 
   if (!styleProfile) {
     return {
+      ...MIDNIGHT_LAB_HUD_VISUAL_DEFAULTS,
       renderMode,
-      lightingPreset: 'studio-warm',
       draftMode,
-      postProcess: draftMode ? { bloom: false, depthOfField: false } : undefined
+      postProcess: { bloom: !draftMode, depthOfField: false }
     }
   }
 

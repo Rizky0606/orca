@@ -177,6 +177,7 @@ export async function prepareMotion3dProject(params: {
     }
     const project: VideoStudioProject = {
       ...params.project,
+      title: plan.title || params.project.title,
       durationSeconds,
       workflowStage: 'production'
     }
@@ -184,7 +185,7 @@ export async function prepareMotion3dProject(params: {
 
     const preset = research?.openMotionPreset
     const styleProfile = await loadProjectStyleProfile(projectDir, project.styleProfileId)
-    const visualDefaults = resolveMotion3dVisualDefaults({ styleProfile, quality: 'draft' })
+    const visualDefaults = resolveMotion3dVisualDefaults({ styleProfile, quality: 'delivery' })
     const recurringQaRules = await summarizeRecurringQaRules(projectDir)
     const motionResults = await runCheckpointedStage({
       checkpoints,

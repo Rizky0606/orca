@@ -216,9 +216,7 @@ function VideoStudioProjectWorkspace({
     },
     engineProbe
   })
-  return (
-    <VideoStudioProjects controller={controller} production={production} inspector={inspector} />
-  )
+  return <VideoStudioProjects controller={controller} production={production} />
 }
 
 function VideoStudioOnHost({

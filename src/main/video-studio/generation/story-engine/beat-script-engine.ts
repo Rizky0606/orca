@@ -132,12 +132,12 @@ export function lintBeatScript(
   const findings: ScriptCriticFinding[] = []
   const firstBeat = script.beats[0]
   if (firstBeat) {
-    if (firstBeat.beat === 'hook' && firstBeat.targetSeconds > 3) {
+    if (firstBeat.beat === 'hook' && firstBeat.targetSeconds > 4) {
       findings.push({
         criterion: 'hook',
         quote: firstBeat.line,
-        issue: `Hook targetSeconds (${firstBeat.targetSeconds}s) exceeds 3 seconds.`,
-        suggestion: 'Trim the opening hook to land within 3 seconds.'
+        issue: `Hook targetSeconds (${firstBeat.targetSeconds}s) exceeds 4 seconds.`,
+        suggestion: 'Trim the opening hook to land within 4 seconds.'
       })
     }
     if (CLICHE_OPENER_PATTERNS.some((pattern) => pattern.test(firstBeat.line.trim()))) {
