@@ -172,7 +172,12 @@ export async function generateProducerNarration(params: {
         signal.throwIfAborted()
         lastError = error
         const reason = error instanceof Error ? error.message : String(error)
+        const causeDetail =
+          error instanceof Error && error.cause instanceof Error && error.cause.message
+            ? `: ${error.cause.message}`
+            : ''
         fallbacks.push({ provider: provider.id, reason })
+        onLog?.(`[narration] scene-${index + 1}: ${provider.id} failed (${reason}${causeDetail})`)
         if (!isFallbackableTtsError(error)) {
           throw error
         }

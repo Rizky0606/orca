@@ -59,6 +59,30 @@ export async function measureAudioSpeakingDuration(params: {
     : fullDuration
 }
 
+const EDGE_TTS_MAX_ATTEMPTS = 3
+
+function waitMsWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0) {
+    signal.throwIfAborted()
+    return Promise.resolve()
+  }
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason ?? new Error('Aborted'))
+      return
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal.reason ?? new Error('Aborted'))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 export function createEdgeNarrationProvider(
   deps: VideoEngineProcessDeps,
   config: ProducerTtsConfig
@@ -102,14 +126,29 @@ export function createEdgeNarrationProvider(
       }
       await writeFile(input, text, 'utf8')
       try {
-        const result = await deps.runProcess({
-          program: bin,
-          args,
-          timeoutMs: 60_000,
-          signal: opts.signal
-        })
-        if (result.code !== 0 || result.timedOut) {
-          throw new Error('video_studio_auto_3d_voice_failed')
+        let lastStderr = ''
+        let succeeded = false
+        for (let attempt = 1; attempt <= EDGE_TTS_MAX_ATTEMPTS; attempt += 1) {
+          opts.signal.throwIfAborted()
+          const result = await deps.runProcess({
+            program: bin,
+            args,
+            timeoutMs: 60_000,
+            signal: opts.signal
+          })
+          if (result.code === 0 && !result.timedOut) {
+            succeeded = true
+            break
+          }
+          lastStderr = (result.stderr || result.stdout || '').trim().slice(0, 240)
+          if (attempt < EDGE_TTS_MAX_ATTEMPTS) {
+            await waitMsWithAbort(attempt * 1500, opts.signal)
+          }
+        }
+        if (!succeeded) {
+          throw new Error('video_studio_auto_3d_voice_failed', {
+            cause: lastStderr ? new Error(lastStderr) : undefined
+          })
         }
         const audioSeconds = await measureAudioSpeakingDuration({
           directory: opts.directory,
