@@ -2,12 +2,22 @@ import * as z from 'zod'
 import { StoryBeatTypeSchema } from '../../../../shared/video-studio/video-studio-generation-contract'
 import type { AnalogyDesign } from './analogy-designer'
 
+const CoercedSourceId = z.preprocess((value) => {
+  if (typeof value === 'string') {
+    const match = value.trim().match(/^(?:(?:s|src|source|ref|c|claim)[-_#:]?\s*)?(\d+)$/i)
+    if (match) {
+      return Number(match[1])
+    }
+  }
+  return value
+}, z.number().int().min(1))
+
 export const BeatLineSchema = z.strictObject({
   beat: StoryBeatTypeSchema,
   targetSeconds: z.number().min(1).max(30),
   line: z.string().trim().min(1).max(250),
   mappingRef: z.number().int().nonnegative().nullable(),
-  sourceIds: z.array(z.number().int().min(1)).max(6).optional()
+  sourceIds: z.array(CoercedSourceId).max(6).optional()
 })
 
 export const BeatScriptSchema = z.strictObject({

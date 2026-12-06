@@ -38,6 +38,31 @@ export {
 }
 
 const AssetId = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/)
+
+function parseNumericRef(value: unknown, min: number): unknown {
+  if (typeof value === 'number') {
+    return value
+  }
+  if (typeof value === 'string') {
+    const match = value
+      .trim()
+      .match(/^(?:(?:s|src|source|ref|m|mapping|c|claim)[-_#:]?\s*)?(\d+)$/i)
+    if (match) {
+      const parsed = Number(match[1])
+      if (Number.isInteger(parsed) && parsed >= min) {
+        return parsed
+      }
+    }
+  }
+  return value
+}
+
+const CoercedSourceId = z.preprocess((value) => parseNumericRef(value, 1), z.int().min(1))
+const CoercedMappingRef = z.preprocess(
+  (value) => (value === '' ? null : parseNumericRef(value, 0)),
+  z.number().int().nonnegative().nullable().optional()
+)
+
 const ChartSchema = z
   .strictObject({
     unit: z.string().trim().min(1).max(28),
@@ -50,7 +75,7 @@ const ChartSchema = z
       )
       .min(2)
       .max(5),
-    source: z.int().min(1)
+    source: CoercedSourceId
   })
   .refine(({ values }) => values.some(({ value }) => value > 0))
 export type ProducerChart = z.infer<typeof ChartSchema>
@@ -61,10 +86,14 @@ const ShotSchema = z
     narration: z.string().trim().min(1).max(250),
     action: z.string().trim().min(1).max(280),
     assetIds: z.array(AssetId).max(6),
-    evidence: z.array(z.int().min(1)).min(1).max(6),
+    evidence: z
+      .array(CoercedSourceId)
+      .min(1)
+      .max(6)
+      .transform((ids) => [...new Set(ids)]),
     transitionIn: z.enum(SHOT_TRANSITIONS),
     beat: StoryBeatTypeSchema.optional(),
-    mappingRef: z.number().int().nonnegative().nullable().optional(),
+    mappingRef: CoercedMappingRef,
     chart: ChartSchema.optional()
   })
   .refine(({ assetIds, chart }) => (chart ? assetIds.length === 0 : assetIds.length > 0))
@@ -108,7 +137,7 @@ export async function directProducerVideo(params: {
   )
   const claims = research.claims?.slice(0, hasApprovedScript ? 14 : 24)
   const shape =
-    'Return {title,idea,language:"id"|"en",shots:[{heading,narration,action,assetIds:[id],evidence:[sourceId],transitionIn:"cut"|"fade"|"match-cut"|"wipe-object"|"push",beat?,mappingRef?,chart?}]}. Use 2–16 shots according to the target length (for >60s explainers, use 10–14 brisk 5–7s micro-beats), headings up to 68 chars, 1–2 short sentences per shot (max 250 chars). Asset IDs are lowercase letters, digits and hyphens, beginning with a letter. Repeat an asset ID when it is the same object; prefer match-cut when the same object continues across shots.'
+    'Return {title,idea,language:"id"|"en",shots:[{heading,narration,action,assetIds:[id],evidence:[1],transitionIn:"cut"|"fade"|"match-cut"|"wipe-object"|"push",beat?,mappingRef?,chart?}]}. Every evidence entry MUST be a 1-based integer matching sources[].id (e.g. [1, 2], numbers only, never strings or titles). Use 2–16 shots according to the target length (for >60s explainers, use 10–14 brisk 5–7s micro-beats), headings up to 68 chars, 1–2 short sentences per shot (max 250 chars). Asset IDs are lowercase letters, digits and hyphens, beginning with a letter. Repeat an asset ID when it is the same object; prefer match-cut when the same object continues across shots.'
   const delivery =
     'Write narration exactly as it should be spoken, with numbers spelled out and no directions or acronyms requiring expansion. Open with a sharp curiosity question ("Kenapa...", "Mengapa...", or "Bagaimana..." in Indonesian) bridged by "Mari kita cari tahu!" into a concrete everyday physical analogy, reveal the real internal mechanism and breakPoint twist, then return to the opening framing as a bookend closing. For modular assembly reuse the same object and tie counters to the actual placements.'
   const directed = await requestValidatedProducerJson({
