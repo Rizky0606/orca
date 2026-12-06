@@ -183,6 +183,7 @@ export async function animateShotsWithContinuity(params: {
   remotionAvailable: boolean
   concurrency: number
   recurringQaRules?: readonly string[]
+  onLog?: (line: string) => void
   signal: AbortSignal
 }): Promise<
   {
@@ -192,8 +193,16 @@ export async function animateShotsWithContinuity(params: {
     motion?: GeneratedShot['motion']
   }[]
 > {
-  const { shots, assets, request, remotionAvailable, concurrency, recurringQaRules, signal } =
-    params
+  const {
+    shots,
+    assets,
+    request,
+    remotionAvailable,
+    concurrency,
+    recurringQaRules,
+    onLog,
+    signal
+  } = params
   const chains = groupShotIndicesByWorldContinuity(shots)
   await runWithConcurrencyLimit(
     chains,
@@ -203,6 +212,7 @@ export async function animateShotsWithContinuity(params: {
       for (const index of chain) {
         signal.throwIfAborted()
         const shot = shots[index]!
+        onLog?.(`[motion] Scene ${index + 1}/${shots.length}: ${shot.heading}…`)
         if (shot.chart) {
           shot.engine = 'remotion'
           shot.engineReason = 'Source-backed comparison uses the Remotion chart composition.'

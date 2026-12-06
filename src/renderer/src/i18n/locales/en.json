@@ -31187,7 +31187,8 @@
     "producerQaScore": "QA {{score}}/10",
     "producerRevisionRounds": "Revisions: {{count}}",
     "producerQaRubricSummary": "Action {{action}} · Subject {{subject}} · Subtitles {{subtitles}} · Beat {{beat}}",
-    "metricsSummaryLine": "LLM {{llmCalls}} ({{llmRetries}} retries) · TTS {{ttsRequests}} ({{providers}}) · Stages {{seconds}}s"
+    "metricsSummaryLine": "LLM {{llmCalls}} ({{llmRetries}} retries) · TTS {{ttsRequests}} ({{providers}}) · Stages {{seconds}}s",
+    "generate3dLlmTimeout": "The AI model timed out while generating this stage. Retry Auto Generate Video or configure a faster model on the host."
   },
   "chats": {
     "delete": {

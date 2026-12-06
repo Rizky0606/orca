@@ -49,6 +49,11 @@ export function mapAuto3dError(t: Translate, code: string | undefined): string |
         'videoStudio.generate3dExistingFiles',
         'Use an empty project or a research draft with its original composition to generate a 3D video.'
       )
+    case 'video_studio_llm_timeout':
+      return t(
+        'videoStudio.generate3dLlmTimeout',
+        'The AI model timed out while generating this stage. Retry Auto Generate Video or configure a faster model on the host.'
+      )
     case 'video_studio_auto_3d_composition_failed':
       return t(
         'videoStudio.generate3dCompositionFailed',

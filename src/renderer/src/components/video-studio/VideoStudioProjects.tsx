@@ -54,7 +54,7 @@ export function VideoStudioProjects({
       project.renders.length === 0 &&
       composition !== null &&
       !composition.entryExists &&
-      composition.files.length === 0
+      (composition.files.length === 0 || Boolean(composition.generationStages?.length))
     if (canReuseSelected) {
       production.startRender('delivery', { generate3d: true, generation }, project.id)
       return

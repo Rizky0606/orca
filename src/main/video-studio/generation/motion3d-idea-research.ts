@@ -108,6 +108,7 @@ export async function researchMotion3dIdea(
     projectDir?: string
     historyPath?: string
     themes?: readonly string[]
+    onLog?: (line: string) => void
   }
 ): Promise<Motion3dResearchContext> {
   const runner: ResearchSearchRunner = options?.searchRunner ?? getDefaultMotion3dSearchRunner()
@@ -115,6 +116,11 @@ export async function researchMotion3dIdea(
   const history = await loadTopicHistory(historyPath)
   const themes = options?.themes ?? (await loadChannelThemes(options?.projectDir))
 
+  options?.onLog?.(
+    idea.mode === 'auto'
+      ? '[research] Discovering fresh explainer topics…'
+      : '[research] Preparing research query for brief…'
+  )
   const discoveryQuery =
     idea.mode === 'auto'
       ? idea.theme?.replace(/\s+/g, ' ').slice(0, 240) || themes[0] || 'everyday science explainer'
@@ -131,12 +137,16 @@ export async function researchMotion3dIdea(
     signal,
     discoveryHints: discoverySources.map(({ title, snippet }) => ({ title, snippet }))
   })
+  options?.onLog?.(
+    `[research] Evaluated ${artifact.candidates.length} candidates (${rankedPassing.length} passing)`
+  )
 
   const failedTopics: { title: string; query: string; status: 'riset_gagal' }[] = []
 
   for (const candidate of rankedPassing.slice(0, 4)) {
     signal.throwIfAborted()
     const query = candidate.query ?? candidate.title
+    options?.onLog?.(`[research] Verifying web sources for "${candidate.title}"…`)
     const { sources: rawSources, queryUsed } = await searchWithAlternativeQueries({
       runner,
       projectId,
@@ -146,6 +156,7 @@ export async function researchMotion3dIdea(
     })
     const mapped = enrichResearchSourcesWithQuality(mapResearchSources(rawSources, null))
     if (mapped.length === 0) {
+      options?.onLog?.(`[research] No web sources found for "${candidate.title}", trying next…`)
       failedTopics.push({ title: candidate.title, query: queryUsed, status: 'riset_gagal' })
       await appendTopicHistory(historyPath, {
         title: candidate.title,
@@ -157,12 +168,18 @@ export async function researchMotion3dIdea(
       continue
     }
 
+    options?.onLog?.(
+      `[research] Building claim ledger from ${mapped.length} sources for "${candidate.title}"…`
+    )
     const ledger = await buildClaimLedger({
       request,
       topic: `${candidate.title} — ${candidate.coreConcept}`,
       sources: mapped,
       signal
     })
+    options?.onLog?.(
+      `[research] Selected "${candidate.title}" (${mapped.length} sources, ${ledger.claims.length} claims)`
+    )
     await appendTopicHistory(historyPath, {
       title: candidate.title,
       coreConcept: candidate.coreConcept,

@@ -19,6 +19,31 @@ import {
 import type { StartProjectRender } from './video-studio-start-render'
 import { withExecutionVerifiedSnapshot } from './video-studio-trust-store'
 
+const STAGE_PROGRESS_PERCENT: Record<string, number> = {
+  generate_reference: 4,
+  generate_research: 8,
+  generate_analogy: 18,
+  generate_script: 28,
+  generate_idea: 38,
+  generate_assets: 48,
+  generate_narration: 58,
+  generate_motion: 68,
+  generate_composition: 80,
+  generate_check: 86,
+  producer_render_draft: 88,
+  producer_review_draft: 92,
+  producer_revise: 94,
+  producer_render_final: 90
+}
+
+function describeFailureCause(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return String(error)
+  }
+  const cause = error.cause instanceof Error ? error.cause.message : undefined
+  return cause && cause !== error.message ? `${error.message}: ${cause}` : error.message
+}
+
 export function runVideoProducerJob(
   params: StartProjectRender,
   entry: ActiveJobEntry,
@@ -32,9 +57,22 @@ export function runVideoProducerJob(
   const approveId = options?.approveDraftRenderId
   const lastCheck = params.lastChecks.get(project.id)
   const signal = abortController.signal
+  const pushLog = (line: string) => {
+    if (!signal.aborted && line.trim()) {
+      entry.snapshot = {
+        ...entry.snapshot,
+        logLines: appendJobLogLine(entry.snapshot.logLines, line)
+      }
+      notify()
+    }
+  }
   const stage = (stageLabel: string, progressPercent?: number) => {
     if (!signal.aborted) {
-      entry.snapshot = { ...entry.snapshot, stageLabel, progressPercent }
+      const nextProgress =
+        progressPercent !== undefined && !(generate3d && progressPercent === 0)
+          ? progressPercent
+          : (STAGE_PROGRESS_PERCENT[stageLabel] ?? entry.snapshot.progressPercent)
+      entry.snapshot = { ...entry.snapshot, stageLabel, progressPercent: nextProgress }
       notify()
     }
   }
@@ -88,9 +126,15 @@ export function runVideoProducerJob(
             if (signal.aborted) {
               return
             }
+            const scaledProgress =
+              progressPercent !== undefined
+                ? generate3d
+                  ? Math.min(99, 90 + Math.round((progressPercent / 100) * 9))
+                  : progressPercent
+                : undefined
             entry.snapshot = {
               ...entry.snapshot,
-              ...(progressPercent !== undefined ? { progressPercent } : {}),
+              ...(scaledProgress !== undefined ? { progressPercent: scaledProgress } : {}),
               ...(logLine ? { logLines: appendJobLogLine(entry.snapshot.logLines, logLine) } : {})
             }
             notify()
@@ -151,15 +195,7 @@ export function runVideoProducerJob(
           generation: options.generation,
           bot,
           stage,
-          onLog: (logLine) => {
-            if (!signal.aborted) {
-              entry.snapshot = {
-                ...entry.snapshot,
-                logLines: appendJobLogLine(entry.snapshot.logLines, logLine)
-              }
-              notify()
-            }
-          }
+          onLog: pushLog
         })
         await installApproval(prepared)
         const catalog = await params.getCatalog()
@@ -205,10 +241,18 @@ export function runVideoProducerJob(
       notify()
     })
     .catch((error: unknown) => {
+      const detail = describeFailureCause(error)
+      if (!signal.aborted) {
+        pushLog(`[error] ${detail}`)
+      }
+      const isTimeout = /timed out/i.test(detail)
       onFail(
         error instanceof Error && error.message.startsWith('video_studio_')
           ? error
-          : new Error('video_studio_auto_3d_composition_failed', { cause: error })
+          : new Error(
+              isTimeout ? 'video_studio_llm_timeout' : 'video_studio_auto_3d_composition_failed',
+              { cause: error }
+            )
       )
     })
   notify()

@@ -11,7 +11,7 @@ const MAX_VISION_REQUEST_BYTES = 1536 * 1024
 const MAX_RESPONSE_BYTES = 1024 * 1024
 const MAX_OUTPUT_TOKENS = 128_000
 const CHAT_OVERHEAD_TOKENS = 128
-const REQUEST_TIMEOUT_MS = 120_000
+const REQUEST_TIMEOUT_MS = 240_000
 
 const RateSchema = z.number().nonnegative().max(1_000_000)
 const TokenCountSchema = z.int().nonnegative().max(1_000_000_000)

@@ -110,7 +110,8 @@ export async function prepareMotion3dProject(params: {
       createMotion3dModelRequest({
         defaultModel: model!,
         modelsConfig,
-        metricsPath: join(projectDir, 'metrics', 'llm-calls.jsonl')
+        metricsPath: join(projectDir, 'metrics', 'llm-calls.jsonl'),
+        onLog
       })
 
     const { referenceAnalysis, newResearch, analogy, scriptStage, remotionAvailable, plan } =
@@ -134,7 +135,12 @@ export async function prepareMotion3dProject(params: {
       schema: StageCheckpointSchemas.assets,
       onStage: stage,
       onLog,
-      execute: () => designProducerAssets(request, plan, signal, { projectDir })
+      execute: async () => {
+        onLog?.(`[assets] Designing 3D procedural assets for ${plan.shots.length} scenes…`)
+        const built = await designProducerAssets(request, plan, signal, { projectDir })
+        onLog?.(`[assets] Ready: ${built.length} 3D assets`)
+        return built
+      }
     })
 
     await mkdir(join(staged, 'assets', 'audio'), { recursive: true })
@@ -202,6 +208,7 @@ export async function prepareMotion3dProject(params: {
           remotionAvailable,
           concurrency: resolveAnimatorConcurrency(modelsConfig),
           recurringQaRules,
+          onLog,
           signal
         })
     })
@@ -226,6 +233,7 @@ export async function prepareMotion3dProject(params: {
       deps,
       checkpoints,
       stage,
+      onLog,
       signal
     })
 

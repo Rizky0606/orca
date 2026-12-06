@@ -82,7 +82,8 @@ export async function runMotion3dStoryPipeline(params: {
         schema: StageCheckpointSchemas.research,
         onStage: stage,
         onLog,
-        execute: () => researchMotion3dIdea(project.id, ideaInput, request, signal, { projectDir })
+        execute: () =>
+          researchMotion3dIdea(project.id, ideaInput, request, signal, { projectDir, onLog })
       })
   const context = newResearch ?? research?.context
   if (!context?.sources.length) {
@@ -96,13 +97,17 @@ export async function runMotion3dStoryPipeline(params: {
     schema: StageCheckpointSchemas.analogy,
     onStage: stage,
     onLog,
-    execute: () =>
-      designProducerAnalogy({
+    execute: async () => {
+      onLog?.('[analogy] Designing everyday physical analogy & break-point…')
+      const built = await designProducerAnalogy({
         request,
         title: project.title,
         research: context,
         signal
       })
+      onLog?.(`[analogy] Selected "${built.analogy.object}" (${built.mapping.length} mappings)`)
+      return built
+    }
   })
 
   const scriptStage = await runCheckpointedStage({
@@ -118,6 +123,7 @@ export async function runMotion3dStoryPipeline(params: {
     onStage: stage,
     onLog,
     execute: async () => {
+      onLog?.(`[script] Writing & reviewing beat script (~${project.durationSeconds}s)…`)
       const result = await writeAndCritiqueBeatScript({
         request,
         title: project.title,
@@ -149,8 +155,9 @@ export async function runMotion3dStoryPipeline(params: {
     schema: StageCheckpointSchemas.idea,
     onStage: stage,
     onLog,
-    execute: () =>
-      directProducerVideo({
+    execute: async () => {
+      onLog?.('[director] Directing scenes & running fact-check…')
+      const directed = await directProducerVideo({
         request,
         project,
         research: context,
@@ -160,6 +167,9 @@ export async function runMotion3dStoryPipeline(params: {
         remotionAvailable: remotion.available,
         signal
       })
+      onLog?.(`[director] Planned "${directed.title}" (${directed.shots.length} scenes)`)
+      return directed
+    }
   })
 
   return {

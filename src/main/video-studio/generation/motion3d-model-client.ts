@@ -181,6 +181,7 @@ export type CreateMotion3dModelRequestOptions = {
   modelsConfig?: Motion3dModelsConfig
   metricsPath?: string
   maxHttpRetries?: number
+  onLog?: (line: string) => void
   requestImpl?: (
     model: RepairModel,
     prompt: string,
@@ -206,6 +207,9 @@ export function createMotion3dModelRequest(
     for (let attempt = 1; attempt <= maxRetries + 1; attempt += 1) {
       signal.throwIfAborted()
       const startedAt = Date.now()
+      options.onLog?.(
+        `[llm] ${role} → ${resolved.model.id} (attempt ${attempt}/${maxRetries + 1})…`
+      )
       try {
         const response = await requestImpl(
           resolved.model,
@@ -214,13 +218,17 @@ export function createMotion3dModelRequest(
           signal,
           resolved.temperature !== undefined ? { temperature: resolved.temperature } : undefined
         )
+        const durationMs = Date.now() - startedAt
+        options.onLog?.(
+          `[llm] ${role} done in ${(durationMs / 1000).toFixed(1)}s (${response.usage.outputTokens} tokens)`
+        )
         await appendLlmMetric(options.metricsPath, {
           timestamp: new Date().toISOString(),
           role,
           model: resolved.model.id,
           inputTokens: response.usage.inputTokens,
           outputTokens: response.usage.outputTokens,
-          durationMs: Date.now() - startedAt,
+          durationMs,
           outcome: 'ok',
           attempt
         })
@@ -230,6 +238,7 @@ export function createMotion3dModelRequest(
         lastError = error
         const { retryable, retryAfterMs } = isRetryableProviderError(error)
         const willRetry = retryable && attempt <= maxRetries
+        const errMessage = error instanceof Error ? error.message : String(error)
         await appendLlmMetric(options.metricsPath, {
           timestamp: new Date().toISOString(),
           role,
@@ -239,15 +248,19 @@ export function createMotion3dModelRequest(
           durationMs: Date.now() - startedAt,
           outcome: willRetry ? 'retry' : 'failed',
           attempt,
-          error: error instanceof Error ? error.message : String(error)
+          error: errMessage
         })
         if (!willRetry) {
+          options.onLog?.(`[llm] ${role} failed: ${errMessage}`)
           throw error
         }
         const delayMs =
           retryAfterMs !== undefined
             ? retryAfterMs
             : Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** (attempt - 1))
+        options.onLog?.(
+          `[llm] ${role} ${errMessage} — retrying in ${(delayMs / 1000).toFixed(1)}s…`
+        )
         await sleep(delayMs, signal)
       }
     }

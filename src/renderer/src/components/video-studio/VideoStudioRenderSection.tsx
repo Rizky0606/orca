@@ -36,11 +36,12 @@ export function VideoStudioRenderSection({
   onAutoGenerate?: (generation: VideoStudioGeneration) => void
 }) {
   const t = useTranslate()
-  const [logsExpanded, setLogsExpanded] = useState(false)
+  const [logsToggle, setLogsToggle] = useState<boolean | null>(null)
 
   const job = production.job
   const isRunning =
     job?.status === 'queued' || job?.status === 'checking' || job?.status === 'rendering'
+  const logsExpanded = logsToggle ?? (isRunning || job?.status === 'failed')
   const sortedRenders = project ? [...project.renders].toReversed() : []
   const bots = production.composition?.producerBots
   const models = production.composition?.generationModels
@@ -98,11 +99,12 @@ export function VideoStudioRenderSection({
         </p>
       ) : null}
 
-      {production.composition?.generationStages?.length ? (
+      {job || production.composition?.generationStages?.length ? (
         <VideoStudioStageCheckpoints
-          stages={production.composition.generationStages}
-          scriptScore={production.composition.scriptScore}
-          metricsSummary={production.composition.metricsSummary}
+          stages={production.composition?.generationStages ?? []}
+          job={job}
+          scriptScore={production.composition?.scriptScore}
+          metricsSummary={production.composition?.metricsSummary}
         />
       ) : null}
 
@@ -142,7 +144,7 @@ export function VideoStudioRenderSection({
                 type="button"
                 className="flex items-center gap-1.5 text-left text-xs text-muted-foreground hover:text-foreground"
                 aria-expanded={logsExpanded}
-                onClick={() => setLogsExpanded((prev) => !prev)}
+                onClick={() => setLogsToggle(!logsExpanded)}
               >
                 {logsExpanded ? (
                   <ChevronDown aria-hidden="true" className="size-3.5" />

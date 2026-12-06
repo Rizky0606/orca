@@ -65,6 +65,7 @@ export async function runStagedCompositionAndCheck(params: {
   deps: VideoEngineProcessDeps
   checkpoints: StageCheckpointStore
   stage: (step: Motion3dGenerationStage) => void
+  onLog?: (line: string) => void
   signal: AbortSignal
 }): Promise<{
   verified: Awaited<ReturnType<typeof checkStagedMotion3dComposition>>
@@ -90,9 +91,11 @@ export async function runStagedCompositionAndCheck(params: {
     deps,
     checkpoints,
     stage,
+    onLog,
     signal
   } = params
   stage('generate_composition')
+  onLog?.('[composition] Building 3D Midnight Lab HUD scenes & mastering audio (-14 LUFS)…')
   const compStart = Date.now()
   const compHash = computeStageInputHash({ project, shots, assets, preset })
   let assetFiles: string[]
@@ -143,6 +146,7 @@ export async function runStagedCompositionAndCheck(params: {
   }
 
   stage('generate_check')
+  onLog?.('[check] Running HyperFrames Chromium visual & layout verification…')
   const checkStart = Date.now()
   const checkHash = computeStageInputHash({ compHash })
   try {
