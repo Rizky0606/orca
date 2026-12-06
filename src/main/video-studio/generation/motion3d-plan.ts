@@ -1,5 +1,50 @@
 import { RepairModelSchema, type RepairModel } from '../repair/video-studio-repair-provider'
 
+export const DEFAULT_KRYPTONLAB_CHAT_ENDPOINT = 'https://api.kryptonlab.id/v1/chat/completions'
+export const DEFAULT_ZROUTER_CHAT_ENDPOINT = 'https://api.zrouter.dev/v1/chat/completions'
+const DEFAULT_GEMINI_OPENAI_ENDPOINT =
+  'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
+const DEFAULT_GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash'
+const DEFAULT_SECONDARY_MODEL = 'deepseek-v4.1-flash'
+
+export function normalizeChatCompletionsEndpoint(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '')
+  if (!trimmed) {
+    return trimmed
+  }
+  if (/\/chat\/completions$/i.test(trimmed)) {
+    return trimmed
+  }
+  if (/\/v1(?:beta\/openai)?$/i.test(trimmed)) {
+    return `${trimmed}/chat/completions`
+  }
+  return trimmed
+}
+
+export function resolveDefaultChatProvider(): { endpoint: string; apiKeyEnv: string } {
+  const explicitEndpoint = process.env.ORCA_VIDEO_STUDIO_CHAT_ENDPOINT?.trim()
+  const explicitKeyEnv = process.env.ORCA_VIDEO_STUDIO_CHAT_KEY_ENV?.trim()
+  if (explicitEndpoint || explicitKeyEnv) {
+    const endpoint = normalizeChatCompletionsEndpoint(
+      explicitEndpoint ||
+        (explicitKeyEnv === 'KRYPTONLAB_API_KEY'
+          ? DEFAULT_KRYPTONLAB_CHAT_ENDPOINT
+          : DEFAULT_ZROUTER_CHAT_ENDPOINT)
+    )
+    const inferredKeyEnv = endpoint.includes('kryptonlab.id')
+      ? 'KRYPTONLAB_API_KEY'
+      : 'ZROUTER_API_KEY'
+    return { endpoint, apiKeyEnv: explicitKeyEnv || inferredKeyEnv }
+  }
+  if (process.env.KRYPTONLAB_API_KEY?.trim()) {
+    return { endpoint: DEFAULT_KRYPTONLAB_CHAT_ENDPOINT, apiKeyEnv: 'KRYPTONLAB_API_KEY' }
+  }
+  if (process.env.ZROUTER_API_KEY?.trim()) {
+    return { endpoint: DEFAULT_ZROUTER_CHAT_ENDPOINT, apiKeyEnv: 'ZROUTER_API_KEY' }
+  }
+  return { endpoint: DEFAULT_KRYPTONLAB_CHAT_ENDPOINT, apiKeyEnv: 'KRYPTONLAB_API_KEY' }
+}
+
 export function motion3dModelIdsFromHost(): string[] {
   const configured = [
     process.env.ORCA_VIDEO_STUDIO_CHAT_MODEL ?? 'gpt-6-luna',
@@ -11,9 +56,7 @@ export function motion3dModelIdsFromHost(): string[] {
 }
 
 export function motion3dModelFromHost(modelId?: string): RepairModel {
-  const endpoint =
-    process.env.ORCA_VIDEO_STUDIO_CHAT_ENDPOINT ?? 'https://api.zrouter.dev/v1/chat/completions'
-  const apiKeyEnv = process.env.ORCA_VIDEO_STUDIO_CHAT_KEY_ENV ?? 'ZROUTER_API_KEY'
+  const { endpoint, apiKeyEnv } = resolveDefaultChatProvider()
   const availableModels = motion3dModelIdsFromHost()
   if (modelId && !availableModels.includes(modelId)) {
     throw new Error('video_studio_auto_3d_model_unavailable')
@@ -31,11 +74,6 @@ export function motion3dModelFromHost(modelId?: string): RepairModel {
   return result.data
 }
 
-const DEFAULT_ZROUTER_FALLBACK_MODEL = 'deepseek-v4.1-flash'
-const DEFAULT_GEMINI_OPENAI_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
-const DEFAULT_GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash'
-
 export function motion3dFallbackModelsFromHost(primary: RepairModel): RepairModel[] {
   const models: RepairModel[] = []
   const seen = new Set<string>([`${primary.endpoint}::${primary.id}`])
@@ -51,7 +89,7 @@ export function motion3dFallbackModelsFromHost(primary: RepairModel): RepairMode
     }
   }
 
-  // Independent cross-provider fallback first so a ZRouter 503/120s gateway cutoff switches providers.
+  // Independent cross-provider fallback first so a 503/120s gateway cutoff switches providers.
   if (primary.apiKeyEnv !== 'GEMINI_API_KEY' && process.env.GEMINI_API_KEY?.trim()) {
     pushModel({
       id: process.env.ORCA_VIDEO_STUDIO_GEMINI_CHAT_MODEL?.trim() || DEFAULT_GEMINI_FALLBACK_MODEL,
@@ -68,12 +106,20 @@ export function motion3dFallbackModelsFromHost(primary: RepairModel): RepairMode
     .map((id) => id.trim())
     .filter((id) => id && id !== primary.id && id.length <= 256)
   const extraConfigured = motion3dModelIdsFromHost().filter((id) => id !== primary.id)
-  const zrouterDefault =
-    primary.endpoint.includes('api.zrouter.dev') && primary.id !== DEFAULT_ZROUTER_FALLBACK_MODEL
-      ? [DEFAULT_ZROUTER_FALLBACK_MODEL]
+  const gatewaySecondary =
+    primary.endpoint.includes('api.zrouter.dev') && primary.id !== DEFAULT_SECONDARY_MODEL
+      ? [DEFAULT_SECONDARY_MODEL]
       : []
-  for (const id of [...configured, ...extraConfigured, ...zrouterDefault]) {
+  for (const id of [...configured, ...extraConfigured, ...gatewaySecondary]) {
     pushModel({ ...primary, id })
+  }
+
+  if (primary.apiKeyEnv !== 'ZROUTER_API_KEY' && process.env.ZROUTER_API_KEY?.trim()) {
+    pushModel({
+      ...primary,
+      endpoint: DEFAULT_ZROUTER_CHAT_ENDPOINT,
+      apiKeyEnv: 'ZROUTER_API_KEY'
+    })
   }
   return models
 }

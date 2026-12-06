@@ -1,4 +1,5 @@
 import { RepairModelSchema } from '../repair/video-studio-repair-provider'
+import { normalizeChatCompletionsEndpoint, resolveDefaultChatProvider } from './motion3d-plan'
 import { creativeVisionIdentity } from './video-producer-vision-identity'
 
 export function configuredProducerVisionModel() {
@@ -6,16 +7,14 @@ export function configuredProducerVisionModel() {
   if (!id) {
     return undefined
   }
-  const apiKeyEnv =
-    process.env.ORCA_VIDEO_STUDIO_VISION_KEY_ENV ??
-    process.env.ORCA_VIDEO_STUDIO_CHAT_KEY_ENV ??
-    'ZROUTER_API_KEY'
+  const chatProvider = resolveDefaultChatProvider()
+  const apiKeyEnv = process.env.ORCA_VIDEO_STUDIO_VISION_KEY_ENV?.trim() || chatProvider.apiKeyEnv
+  const endpoint = normalizeChatCompletionsEndpoint(
+    process.env.ORCA_VIDEO_STUDIO_VISION_ENDPOINT?.trim() || chatProvider.endpoint
+  )
   const parsed = RepairModelSchema.safeParse({
     id,
-    endpoint:
-      process.env.ORCA_VIDEO_STUDIO_VISION_ENDPOINT ??
-      process.env.ORCA_VIDEO_STUDIO_CHAT_ENDPOINT ??
-      'https://api.zrouter.dev/v1/chat/completions',
+    endpoint,
     apiKeyEnv,
     inputUsdPerMillion: 0,
     outputUsdPerMillion: 0
