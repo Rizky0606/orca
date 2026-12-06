@@ -14,6 +14,7 @@ import type { Motion3dResearchContext } from './motion3d-research-draft'
 import {
   getDefaultMotion3dSearchRunner,
   searchLocalSearxng,
+  searchWikipediaPublicSources,
   type ResearchSearchRunner
 } from './motion3d-web-search-adapter'
 import { discoverAndScoreTopics, writeTopicSelectionArtifact } from './story-engine/topic-discovery'
@@ -54,7 +55,11 @@ async function runLayeredSearch(
     signal.throwIfAborted()
     void error
   }
-  return searchLocalSearxng(projectId, query, 5, signal).catch(() => [])
+  const searx = await searchLocalSearxng(projectId, query, 5, signal).catch(() => [])
+  if (searx.length > 0) {
+    return searx
+  }
+  return searchWikipediaPublicSources(projectId, query, 5, signal).catch(() => [])
 }
 
 async function searchWithAlternativeQueries(params: {
@@ -78,7 +83,7 @@ async function searchWithAlternativeQueries(params: {
       signal,
       maxRetries: 1,
       prompt: [
-        'The public web search returned zero sources. Propose up to 2 broader or differently phrased public web search queries to verify this topic.',
+        'The public web search returned zero sources. Propose up to 2 concise (2-5 words) English encyclopedic search queries (suitable for web and Wikipedia search) to verify this topic.',
         'Return JSON: { "queries": ["query 1", "query 2"] }.',
         JSON.stringify(topic)
       ].join('\n')
