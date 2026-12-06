@@ -4,16 +4,16 @@
     {
       "name": "cari-tahu-hook-analogy",
       "sourcePath": "skills/cari-tahu-hook-analogy",
-      "packageDigest": "6428abaadef7f9457f31dbadba67165dda761ad2d6c20514f961d56e63fc5285",
+      "packageDigest": "b56e92660fd7283f7e1d4121f9ce572875ef3b7735c264865a53d9bb7c0e3439",
       "files": [
         {
           "path": "SKILL.md",
-          "size": 3437,
+          "size": 3438,
           "executable": false,
           "classification": "text",
-          "exactSha256": "aeee3f6c89bf0ec5b49a53bcbb4fceb0e53393f7ab29b1631096d71b01d946e0",
-          "textNormalizedSha256": "aeee3f6c89bf0ec5b49a53bcbb4fceb0e53393f7ab29b1631096d71b01d946e0",
-          "identitySha256": "aeee3f6c89bf0ec5b49a53bcbb4fceb0e53393f7ab29b1631096d71b01d946e0"
+          "exactSha256": "bc4f96fabd1b0da886ca7716ca8962f141c73dbe8141ba667d7270b26efd3833",
+          "textNormalizedSha256": "bc4f96fabd1b0da886ca7716ca8962f141c73dbe8141ba667d7270b26efd3833",
+          "identitySha256": "bc4f96fabd1b0da886ca7716ca8962f141c73dbe8141ba667d7270b26efd3833"
         }
       ]
     },
