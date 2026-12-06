@@ -130,6 +130,7 @@ export async function runMotion3dStoryPipeline(params: {
         targetSeconds: project.durationSeconds,
         analogy,
         research: context,
+        onLog,
         signal
       })
       onLog?.(

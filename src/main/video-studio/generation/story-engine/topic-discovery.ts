@@ -190,7 +190,7 @@ export async function discoverAndScoreTopics(params: {
         round === 0
           ? 'Propose 5-6 distinct everyday science/engineering explainer topic candidates (everyday physics, biology, electronics, materials, energy, transportation, health) framed as curiosity questions ("Kenapa...", "Mengapa...", or "Bagaimana...") with concrete physical analogies that work brilliantly as a >1 minute (70-90s) 3D X-Ray explainer.'
           : 'Previous candidates scored below threshold. Propose 5 fresh, stronger curiosity-question candidates ("Kenapa...", "Mengapa...", or "Bagaimana...") with clearer physical analogies and higher curiosity gaps.',
-        'Every candidate must include: id, title (<=90 chars, Indonesian curiosity question), coreConcept, domain, curiosityHook, everydayObject, query (<=240 chars).',
+        'Every candidate must include: id, title (<=90 chars, Indonesian curiosity question), coreConcept, domain, curiosityHook, everydayObject, query (2-5 concise ENGLISH scientific/encyclopedic keywords for Wikipedia & academic search, e.g. "shadow length sun angle geometry", NEVER an Indonesian sentence).',
         'Never repeat or lightly reword any entry in history or previouslyRejected.',
         'Return JSON: { "candidates": [...] }.',
         JSON.stringify({

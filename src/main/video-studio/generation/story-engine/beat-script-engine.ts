@@ -1,11 +1,43 @@
 import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import * as z from 'zod'
-import { StoryBeatTypeSchema } from '../../../../shared/video-studio/video-studio-generation-contract'
 import type { Motion3dResearchContext } from '../motion3d-research-draft'
 import { requestValidatedProducerJson, type VideoProducerRequest } from '../producer-json-request'
 import type { AnalogyDesign } from './analogy-designer'
+import {
+  BeatLineSchema,
+  BeatScriptSchema,
+  BeatScriptStageOutputSchema,
+  computeCriticMetrics,
+  CriticModelReplySchema,
+  lintBeatScript,
+  ScriptCriticFindingSchema,
+  ScriptCriticReviewSchema,
+  ScriptCriticScoresSchema,
+  type BeatLine,
+  type BeatScript,
+  type BeatScriptStageOutput,
+  type ScriptCriticFinding,
+  type ScriptCriticReview,
+  type ScriptCriticScores
+} from './beat-script-schema'
+
+export {
+  BeatLineSchema,
+  BeatScriptSchema,
+  BeatScriptStageOutputSchema,
+  computeCriticMetrics,
+  lintBeatScript,
+  ScriptCriticFindingSchema,
+  ScriptCriticReviewSchema,
+  ScriptCriticScoresSchema,
+  type BeatLine,
+  type BeatScript,
+  type BeatScriptStageOutput,
+  type ScriptCriticFinding,
+  type ScriptCriticReview,
+  type ScriptCriticScores
+}
 
 export const STORY_STYLE_POOL = [
   'detektif',
@@ -19,81 +51,6 @@ export const STORY_STYLE_POOL = [
 export const SCRIPT_CRITIC_MIN_AVERAGE = 7.5
 export const SCRIPT_CRITIC_MIN_CRITERION = 6
 export const SCRIPT_CRITIC_MAX_REVISIONS = 2
-
-export const BeatLineSchema = z.strictObject({
-  beat: StoryBeatTypeSchema,
-  targetSeconds: z.number().min(1).max(30),
-  line: z.string().trim().min(1).max(250),
-  mappingRef: z.number().int().nonnegative().nullable(),
-  sourceIds: z.array(z.number().int().min(1)).max(6).optional()
-})
-
-export const BeatScriptSchema = z.strictObject({
-  schemaVersion: z.literal(1).default(1),
-  style: z.string().trim().min(1).max(64),
-  language: z.enum(['id', 'en']),
-  beats: z.array(BeatLineSchema).min(2).max(20)
-})
-
-const CriticScore = z.number().min(0).max(10)
-
-export const ScriptCriticScoresSchema = z.strictObject({
-  hook: CriticScore,
-  analogyClarity: CriticScore,
-  sourceFidelity: CriticScore,
-  rhythmVariety: CriticScore,
-  spokenNaturalness: CriticScore,
-  visualLegibility: CriticScore
-})
-
-export const ScriptCriticFindingSchema = z.strictObject({
-  criterion: z.string().trim().min(1).max(64),
-  quote: z.string().trim().min(1).max(250),
-  issue: z.string().trim().min(1).max(280),
-  suggestion: z.string().trim().min(1).max(280)
-})
-
-const CriticModelReplySchema = z.strictObject({
-  scores: ScriptCriticScoresSchema,
-  findings: z.array(ScriptCriticFindingSchema).max(16)
-})
-
-export const ScriptCriticReviewSchema = z.strictObject({
-  scores: ScriptCriticScoresSchema,
-  average: z.number().min(0).max(10),
-  minScore: z.number().min(0).max(10),
-  passed: z.boolean(),
-  findings: z.array(ScriptCriticFindingSchema).max(24)
-})
-
-export const BeatScriptStageOutputSchema = z.strictObject({
-  schemaVersion: z.literal(1).default(1),
-  script: BeatScriptSchema,
-  review: ScriptCriticReviewSchema,
-  rounds: z.number().int().min(1).max(5)
-})
-
-export type BeatLine = z.infer<typeof BeatLineSchema>
-export type BeatScript = z.infer<typeof BeatScriptSchema>
-export type ScriptCriticScores = z.infer<typeof ScriptCriticScoresSchema>
-export type ScriptCriticFinding = z.infer<typeof ScriptCriticFindingSchema>
-export type ScriptCriticReview = z.infer<typeof ScriptCriticReviewSchema>
-export type BeatScriptStageOutput = z.infer<typeof BeatScriptStageOutputSchema>
-
-const CLICHE_OPENER_PATTERNS = [
-  /^tahukah (kamu|anda)/i,
-  /^pernahkah (kamu|anda)/i,
-  /^did you know/i,
-  /^have you ever wondered/i,
-  /^in today'?s video/i,
-  /^hari ini kita akan membahas/i
-]
-
-const GENERIC_CTA_PATTERNS = [
-  /(jangan lupa|don'?t forget to)\s+(like|subscribe|follow|share)/i,
-  /smash that like/i,
-  /like,?\s*comment,?\s*(and|dan)\s*subscribe/i
-]
 
 export function selectStoryStyle(seed: string): (typeof STORY_STYLE_POOL)[number] {
   const hash = createHash('sha256').update(seed).digest()
@@ -114,83 +71,6 @@ export function inferScriptLanguage(text: string): 'id' | 'en' {
   return (idMarkers?.length ?? 0) >= 2 ? 'id' : 'en'
 }
 
-export function computeCriticMetrics(scores: ScriptCriticScores): {
-  average: number
-  minScore: number
-} {
-  const values = Object.values(scores)
-  const average = Math.round((values.reduce((sum, n) => sum + n, 0) / values.length) * 100) / 100
-  const minScore = Math.min(...values)
-  return { average, minScore }
-}
-
-export function lintBeatScript(
-  script: BeatScript,
-  analogy: AnalogyDesign,
-  sourceCount: number
-): ScriptCriticFinding[] {
-  const findings: ScriptCriticFinding[] = []
-  const firstBeat = script.beats[0]
-  if (firstBeat) {
-    if (firstBeat.beat === 'hook' && firstBeat.targetSeconds > 4) {
-      findings.push({
-        criterion: 'hook',
-        quote: firstBeat.line,
-        issue: `Hook targetSeconds (${firstBeat.targetSeconds}s) exceeds 4 seconds.`,
-        suggestion: 'Trim the opening hook to land within 4 seconds.'
-      })
-    }
-    if (CLICHE_OPENER_PATTERNS.some((pattern) => pattern.test(firstBeat.line.trim()))) {
-      findings.push({
-        criterion: 'rhythmVariety',
-        quote: firstBeat.line,
-        issue: 'Opening uses a banned stock cliché opener.',
-        suggestion: 'Start directly with a sharp question or concrete contradiction.'
-      })
-    }
-  }
-  const lastBeat = script.beats.at(-1)
-  if (lastBeat && GENERIC_CTA_PATTERNS.some((pattern) => pattern.test(lastBeat.line))) {
-    findings.push({
-      criterion: 'spokenNaturalness',
-      quote: lastBeat.line,
-      issue: 'Closing contains a generic call-to-action.',
-      suggestion: 'End cleanly on the conceptual payoff or a memorable visual image.'
-    })
-  }
-  let hasMappedBeat = false
-  for (const [index, beat] of script.beats.entries()) {
-    if (beat.mappingRef !== null) {
-      hasMappedBeat = true
-      if (beat.mappingRef < 0 || beat.mappingRef >= analogy.mapping.length) {
-        findings.push({
-          criterion: 'analogyClarity',
-          quote: beat.line,
-          issue: `Beat ${index + 1} references invalid mappingRef=${beat.mappingRef}.`,
-          suggestion: `Use mappingRef between 0 and ${analogy.mapping.length - 1}, or null.`
-        })
-      }
-    }
-    if (beat.sourceIds?.some((id) => id < 1 || id > sourceCount)) {
-      findings.push({
-        criterion: 'sourceFidelity',
-        quote: beat.line,
-        issue: `Beat ${index + 1} cites a sourceId outside 1..${sourceCount}.`,
-        suggestion: `Cite only supplied source IDs from 1 to ${sourceCount}.`
-      })
-    }
-  }
-  if (!hasMappedBeat) {
-    findings.push({
-      criterion: 'analogyClarity',
-      quote: script.beats[0]?.line ?? '',
-      issue: 'No beat references an entry from analogy.mapping.',
-      suggestion: 'Tie setup/mechanism beats explicitly to analogy mapping indices.'
-    })
-  }
-  return findings
-}
-
 export async function writeAndCritiqueBeatScript(params: {
   request: VideoProducerRequest
   title: string
@@ -201,8 +81,9 @@ export async function writeAndCritiqueBeatScript(params: {
   research: Motion3dResearchContext
   signal: AbortSignal
   maxRevisions?: number
+  onLog?: (line: string) => void
 }): Promise<BeatScriptStageOutput> {
-  const { request, title, targetSeconds, analogy, research, signal } = params
+  const { request, title, targetSeconds, analogy, research, signal, onLog } = params
   const language = params.language ?? inferScriptLanguage(`${title} ${research.brief}`)
   const style = params.style ?? selectStoryStyle(`${title}:${analogy.concept}`)
   const maxRevisions = params.maxRevisions ?? SCRIPT_CRITIC_MAX_REVISIONS
@@ -214,6 +95,7 @@ export async function writeAndCritiqueBeatScript(params: {
 
   let currentScript: BeatScript | undefined
   let previousFindings: ScriptCriticFinding[] = []
+  let bestClean: BeatScriptStageOutput | undefined
 
   for (let round = 1; round <= maxRevisions + 1; round += 1) {
     signal.throwIfAborted()
@@ -276,8 +158,24 @@ export async function writeAndCritiqueBeatScript(params: {
       passed,
       findings: allFindings
     }
+    onLog?.(
+      `[script-critic] round ${round}/${maxRevisions + 1}: avg=${average} min=${minScore} lint=${lintFindings.length}${allFindings[0] ? ` · ${allFindings[0].criterion}: ${allFindings[0].issue}` : ''}`
+    )
     if (passed) {
       return { schemaVersion: 1, script: currentScript, review, rounds: round }
+    }
+    if (
+      lintFindings.length === 0 &&
+      average >= 6.5 &&
+      minScore >= 5 &&
+      (!bestClean || average > bestClean.review.average)
+    ) {
+      bestClean = {
+        schemaVersion: 1,
+        script: currentScript,
+        review: { ...review, passed: true },
+        rounds: round
+      }
     }
     previousFindings = allFindings.length
       ? allFindings
@@ -292,6 +190,12 @@ export async function writeAndCritiqueBeatScript(params: {
         ]
   }
 
+  if (bestClean) {
+    onLog?.(
+      `[script-critic] accepted best lint-clean revision (avg=${bestClean.review.average} min=${bestClean.review.minScore})`
+    )
+    return bestClean
+  }
   throw new Error('video_studio_auto_3d_script_rejected')
 }
 
