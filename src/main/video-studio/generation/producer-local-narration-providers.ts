@@ -12,10 +12,9 @@ import { tryAlignAudioWithWhisper } from './gemini-producer-alignment'
 import type { ProducerTtsConfig } from './producer-narration-cache'
 import type { NarrationProvider } from './producer-narration-chain'
 import {
-  expandCueToWordTimings,
+  buildProportionalPhraseCues,
   groupWordCuesIntoPhrases,
-  parseProducerNarrationCues,
-  type NarrationCue
+  parseProducerNarrationCues
 } from './producer-narration-cues'
 
 export async function measureAudioSpeakingDuration(params: {
@@ -59,7 +58,7 @@ export async function measureAudioSpeakingDuration(params: {
     : fullDuration
 }
 
-const EDGE_TTS_MAX_ATTEMPTS = 3
+const EDGE_TTS_MAX_ATTEMPTS = 4
 
 function waitMsWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   if (ms <= 0) {
@@ -121,8 +120,8 @@ export function createEdgeNarrationProvider(
         '--write-subtitles',
         subtitles
       ]
-      if (config.edge.rate) {
-        args.push('--rate', config.edge.rate)
+      if (config.edge.rate && !/^[+-]?0+%?$/.test(config.edge.rate.trim())) {
+        args.push('--rate', config.edge.rate.trim())
       }
       await writeFile(input, text, 'utf8')
       try {
@@ -142,7 +141,7 @@ export function createEdgeNarrationProvider(
           }
           lastStderr = (result.stderr || result.stdout || '').trim().slice(0, 240)
           if (attempt < EDGE_TTS_MAX_ATTEMPTS) {
-            await waitMsWithAbort(attempt * 1500, opts.signal)
+            await waitMsWithAbort(1000 * 2 ** (attempt - 1), opts.signal)
           }
         }
         if (!succeeded) {
@@ -178,11 +177,10 @@ export function createEdgeNarrationProvider(
                 whisperModelPath: config.gemini.whisperModelPath,
                 signal: opts.signal
               })
-        const baseCue: NarrationCue = { start: 0, end: audioSeconds, text }
         const cues =
           parsedSrtCues.length > 0
             ? parsedSrtCues
-            : (whisperCues ?? [{ ...baseCue, words: expandCueToWordTimings(baseCue) }])
+            : (whisperCues ?? buildProportionalPhraseCues(text, audioSeconds))
         return {
           provider: 'edge',
           audioRelativePath,
@@ -267,13 +265,12 @@ export function createKokoroNarrationProvider(
         whisperModelPath: config.gemini.whisperModelPath,
         signal: opts.signal
       })
-      const baseCue: NarrationCue = { start: 0, end: audioSeconds, text }
       return {
         provider: 'kokoro',
         audioRelativePath,
         audioExtension: 'wav',
         audioSeconds,
-        cues: whisperCues ?? [{ ...baseCue, words: expandCueToWordTimings(baseCue) }],
+        cues: whisperCues ?? buildProportionalPhraseCues(text, audioSeconds),
         cached: false
       }
     }

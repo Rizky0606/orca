@@ -77,3 +77,10 @@ export function groupWordCuesIntoPhrases(cues: readonly NarrationCue[]): Narrati
   flush()
   return phrases
 }
+
+/** Splits narration text into readable 4–6 word karaoke phrases when exact word alignment is unavailable. */
+export function buildProportionalPhraseCues(text: string, duration: number): NarrationCue[] {
+  const baseCue: NarrationCue = { start: 0, end: duration, text: text.trim() }
+  const words = expandCueToWordTimings(baseCue)
+  return words.length > 0 ? groupWordCuesIntoPhrases(words) : [baseCue]
+}

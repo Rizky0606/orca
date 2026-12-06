@@ -12,6 +12,7 @@ import {
   createKokoroNarrationProvider,
   measureAudioSpeakingDuration
 } from './producer-local-narration-providers'
+import { buildProportionalPhraseCues } from './producer-narration-cues'
 import type {
   CachedNarrationResult,
   GeminiDailyQuotaTracker,
@@ -117,17 +118,26 @@ function createGeminiProvider(
         deps,
         signal: opts.signal
       })
-      const cues = await getGeminiNarrationCues({
-        voice: { ...active, voice: voiceName },
-        text,
-        language: opts.language,
-        audio: audioPath,
-        duration: audioSeconds,
-        directory: opts.directory,
-        ffmpeg: opts.ffmpeg,
-        deps,
-        signal: opts.signal
-      })
+      let cues: CachedNarrationResult['cues']
+      try {
+        cues = await getGeminiNarrationCues({
+          voice: { ...active, voice: voiceName },
+          text,
+          language: opts.language,
+          audio: audioPath,
+          duration: audioSeconds,
+          directory: opts.directory,
+          ffmpeg: opts.ffmpeg,
+          deps,
+          signal: opts.signal
+        })
+      } catch (error) {
+        opts.signal.throwIfAborted()
+        if (error instanceof Error && error.message !== 'video_studio_gemini_alignment_failed') {
+          throw error
+        }
+        cues = buildProportionalPhraseCues(text, audioSeconds)
+      }
       await Promise.all([
         rm(join(opts.directory, 'whisper-narration.wav'), { force: true }),
         rm(join(opts.directory, 'whisper-narration.json'), { force: true })
