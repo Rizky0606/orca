@@ -138,28 +138,59 @@ export const GeneratedVideoAssetSchema = z
   })
 export type GeneratedVideoAsset = z.infer<typeof GeneratedVideoAssetSchema>
 
-export const GeneratedSceneMotionSchema = z
-  .strictObject({
-    assets: z.array(placement).min(1).max(64),
-    camera,
-    world: world.optional(),
-    motionSpeed: z.number().min(0.4).max(2).optional(),
-    musicMood: z.enum(AUDIO_MOODS).optional(),
-    sfxCues: z.array(SfxCueSchema).max(8).optional(),
-    emphasisWords: z.array(z.string().trim().min(1).max(40)).max(6).optional(),
-    eyebrow: z.string().trim().min(1).max(60).optional(),
-    brandTag: z.string().trim().min(1).max(28).optional(),
-    overlayStyle: z.enum(OVERLAY_STYLES).optional(),
-    flowStreams: z.array(FlowStreamSchema).max(12).optional(),
-    callouts: z.array(Callout3dSchema).max(12).optional(),
-    dataCards: z.array(DataCardSchema).max(4).optional(),
-    tracks: z.array(track).min(1).max(64),
-    beats: z
-      .array(z.strictObject({ at: fraction, action: z.string().trim().min(1).max(240) }))
-      .min(1)
-      .max(12)
-  })
-  .superRefine(refineSceneMotionStructure)
+function unwrapSingleSceneMotion(raw: unknown): unknown {
+  if (Array.isArray(raw) && raw.length === 1 && raw[0] && typeof raw[0] === 'object') {
+    return raw[0]
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return raw
+  }
+  const obj = raw as Record<string, unknown>
+  if (obj.assets !== undefined || obj.camera !== undefined) {
+    return raw
+  }
+  if (
+    Array.isArray(obj.scenes) &&
+    obj.scenes.length > 0 &&
+    obj.scenes[0] &&
+    typeof obj.scenes[0] === 'object'
+  ) {
+    return obj.scenes[0]
+  }
+  if (obj.scene && typeof obj.scene === 'object' && !Array.isArray(obj.scene)) {
+    return obj.scene
+  }
+  if (obj.motion && typeof obj.motion === 'object' && !Array.isArray(obj.motion)) {
+    return obj.motion
+  }
+  return raw
+}
+
+export const GeneratedSceneMotionSchema = z.preprocess(
+  unwrapSingleSceneMotion,
+  z
+    .strictObject({
+      assets: z.array(placement).min(1).max(64),
+      camera,
+      world: world.optional(),
+      motionSpeed: z.number().min(0.4).max(2).optional(),
+      musicMood: z.enum(AUDIO_MOODS).optional(),
+      sfxCues: z.array(SfxCueSchema).max(8).optional(),
+      emphasisWords: z.array(z.string().trim().min(1).max(40)).max(6).optional(),
+      eyebrow: z.string().trim().min(1).max(60).optional(),
+      brandTag: z.string().trim().min(1).max(28).optional(),
+      overlayStyle: z.enum(OVERLAY_STYLES).optional(),
+      flowStreams: z.array(FlowStreamSchema).max(12).optional(),
+      callouts: z.array(Callout3dSchema).max(12).optional(),
+      dataCards: z.array(DataCardSchema).max(4).optional(),
+      tracks: z.array(track).min(1).max(64),
+      beats: z
+        .array(z.strictObject({ at: fraction, action: z.string().trim().min(1).max(240) }))
+        .min(1)
+        .max(12)
+    })
+    .superRefine(refineSceneMotionStructure)
+)
 export type GeneratedSceneMotion = z.infer<typeof GeneratedSceneMotionSchema>
 
 export const GENERATED_VIDEO_ASSET_GUIDE = `Each asset: {id,label,components:[{id,parentId?,shape,size?,material?,position?,rotation?,pivot?,bendAxis?,tubeRatio?,radius?,profile?,points?,bevel?,section?}]}. IDs are stable lower-case ASCII slugs, start with a letter, max 64 characters. Use at most 32 components per asset. Shape is box, sphere, cylinder, capsule, cone, torus, roundedBox, lathe, extrude, sheet or group. Reusable built-in library IDs (mascot, table, cup, ball, lamp) may be referenced directly without redefining. A group has descendants but no size, material, bendAxis or section. Other shapes require size:[width,height,depth] (0.001–20 units) and material:{color:"#rrggbb",preset?:"glass"|"rubber"|"metal"|"matte"|"emissive",roughness?,metalness?,opacity?,emissiveIntensity?,toon?}. torus accepts optional tubeRatio (0.05–0.45); roundedBox accepts optional radius (0.01–0.45); lathe requires profile:[[r,y],...] (2–24 points, r in 0–1, y in -0.5–0.5) for bottles/cups/vases; extrude requires points:[[x,y],...] (3–24 2D vertices in -0.5–0.5) with optional bevel. A sphere/cylinder/capsule/cone may have elliptical dimensions; cylinder/capsule/cone height is local Y. Sheet lies in local XY with physical thickness at most one quarter of its shorter side. bendAxis (sheet only) chooses x or y across the sheet (default x); positive bend curls toward local +Z starting from its negative edge. Position, rotation and pivot are optional [x,y,z] local vectors (default [0,0,0]); rotation is radians, pivot offsets the center of rotation from the component origin. Parent IDs refer to this asset's parts; no duplicates or cycles.

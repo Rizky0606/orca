@@ -59,6 +59,7 @@ export async function animateProducerShot(params: {
     signal,
     prompt: [
       outputRule,
+      'Return a single scene JSON object at the top level ({assets,camera,tracks,beats,...}); never wrap it inside {scenes:[...]} or an array.',
       GENERATED_SCENE_MOTION_GUIDE,
       'Show the action with object motion first. Direct attention precisely; use meaningful depth, changing geometry or pose, and keep the object inside the stage. Keep at least one moving object part. Use absolute keyframes with visible deltas and record the story actions as beats. Use only the listed assets and components.',
       'Use the Midnight Lab HUD visual template consistently across all scenes: overlayStyle:"lab-hud", world:{background:"#0b1120",ground:{color:"#111b30",height:0},grid:{enabled:true,color:"#243554",opacity:0.32,cellSize:0.7,size:24},lightingPreset:"midnight-lab",postProcess:{bloom:true}}. Include a short uppercase eyebrow (e.g. "01 · FENOMENA"), omit brandTag, use deterministic flowStreams for energy/fluid/signal movement, 3D-anchored callouts (1-3 concise labels with clear screenOffset), and 1-2 bottom dataCards with animated count-up telemetry and badges when measurements or ratios appear.',
@@ -74,22 +75,35 @@ export async function animateProducerShot(params: {
       .join('\n')
   })
   validateGeneratedSceneMotion(draft, relevant)
-  const edited = await requestValidatedProducerJson({
-    request,
-    role: 'editor',
-    schema: GeneratedSceneMotionSchema,
-    signal,
-    prompt: [
-      outputRule,
-      GENERATED_SCENE_MOTION_GUIDE,
-      'Return the full motion with improved pacing. Keep the intended objects and action. Time motion to the spoken phrase, shorten undirected holds, and keep the subject clear of title and lower-center captions. Use easing for focus, not constant camera rotation. Also include optional emphasisWords (1-2 key spoken words to highlight), musicMood ("curious"|"playful"|"dramatic"|"calm"|"upbeat"|"neutral"), and sfxCues ([{at,type:"click"|"slide"|"whoosh"|"pop"|"snap"|"chime"}]) aligned with recorded action beats.',
-      context,
-      JSON.stringify(draft)
-    ].join('\n')
-  })
-  validateGeneratedSceneMotion(edited, relevant)
-  if (new Set(edited.assets.map(({ assetId }) => assetId)).size !== shot.assetIds.length) {
+  const hasAllShotAssets = (motion: GeneratedSceneMotion) =>
+    new Set(motion.assets.map(({ assetId }) => assetId)).size === shot.assetIds.length
+  try {
+    const edited = await requestValidatedProducerJson({
+      request,
+      role: 'editor',
+      schema: GeneratedSceneMotionSchema,
+      signal,
+      prompt: [
+        outputRule,
+        'Return the single scene JSON object at top level ({assets,camera,tracks,beats,...}); never wrap inside {scenes:[...]} or an array.',
+        GENERATED_SCENE_MOTION_GUIDE,
+        'Return the full motion with improved pacing. Keep the intended objects and action. Time motion to the spoken phrase, shorten undirected holds, and keep the subject clear of title and lower-center captions. Use easing for focus, not constant camera rotation. Also include optional emphasisWords (1-2 key spoken words to highlight), musicMood ("curious"|"playful"|"dramatic"|"calm"|"upbeat"|"neutral"), and sfxCues ([{at,type:"click"|"slide"|"whoosh"|"pop"|"snap"|"chime"}]) aligned with recorded action beats.',
+        context,
+        JSON.stringify(draft)
+      ].join('\n')
+    })
+    validateGeneratedSceneMotion(edited, relevant)
+    if (hasAllShotAssets(edited)) {
+      return edited
+    }
+  } catch (error) {
+    signal.throwIfAborted()
+    if (!hasAllShotAssets(draft)) {
+      throw error
+    }
+  }
+  if (!hasAllShotAssets(draft)) {
     throw new Error('video_studio_auto_3d_plan_invalid')
   }
-  return edited
+  return draft
 }
