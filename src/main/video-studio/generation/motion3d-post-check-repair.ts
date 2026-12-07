@@ -18,7 +18,11 @@ import { reviseSceneCode } from './motion3d-scene-coder'
 import { clampShotLayout, fallbackSceneToJson } from './motion3d-scene-fallback'
 import { splitMotionAssets, writeAllStagedAssets } from './motion3d-staged-assets'
 import type { Motion3dVisualDefaults } from './motion3d-visual-style'
-import type { ProducerScript, VideoProducerRequest } from './video-producer-planning'
+import {
+  designProducerAssets,
+  type ProducerScript,
+  type VideoProducerRequest
+} from './video-producer-planning'
 import type { VideoProducerReferenceAnalysis } from './video-producer-reference'
 
 const MAX_POST_CHECK_REPAIRS = 2
@@ -139,31 +143,77 @@ export async function runCheckWithTargetedRepair(params: {
       const target = request ? parsePostCheckTarget(detail) : null
 
       if (target?.kind === 'asset') {
-        const key = `asset:${target.assetId}`
-        const rounds = repairCounts.get(key) ?? 0
         const assetIndex = workingAssets.findIndex(
           (item) => item.mode === 'code' && item.id === target.assetId
         )
-        if (assetIndex === -1 || rounds >= MAX_POST_CHECK_REPAIRS) {
+        if (assetIndex === -1) {
           throw checkError
         }
-        repairCounts.set(key, rounds + 1)
-        onLog?.(
-          `[check] Repairing code asset "${target.assetId}" (round ${rounds + 1}/${MAX_POST_CHECK_REPAIRS}): ${target.message}`
-        )
-        workingAssets[assetIndex] = await reviseCodeAsset({
-          request: request!,
-          asset: workingAssets[assetIndex] as GeneratedCodeAsset,
-          plan,
-          errorDetail: target.message,
-          signal
-        })
-        ;({ codeAssets, jsonAssets, codeAssetIds } = splitMotionAssets(
-          workingAssets,
-          workingFallbackAssets
-        ))
-        assetFiles = await writeAllStagedAssets(staged, codeAssets, jsonAssets)
-        continue
+        const key = `asset:${target.assetId}`
+        const rounds = repairCounts.get(key) ?? 0
+        let fellBackOnRepairError = false
+        if (rounds < MAX_POST_CHECK_REPAIRS) {
+          repairCounts.set(key, rounds + 1)
+          onLog?.(
+            `[check] Repairing code asset "${target.assetId}" (round ${rounds + 1}/${MAX_POST_CHECK_REPAIRS}): ${target.message}`
+          )
+          try {
+            workingAssets[assetIndex] = await reviseCodeAsset({
+              request: request!,
+              asset: workingAssets[assetIndex] as GeneratedCodeAsset,
+              plan,
+              errorDetail: target.message,
+              signal
+            })
+            ;({ codeAssets, jsonAssets, codeAssetIds } = splitMotionAssets(
+              workingAssets,
+              workingFallbackAssets
+            ))
+            assetFiles = await writeAllStagedAssets(staged, codeAssets, jsonAssets)
+            continue
+          } catch (repairErr) {
+            signal.throwIfAborted()
+            onLog?.(
+              `[check] Code asset "${target.assetId}" targeted repair failed (${extractErrorDetail(repairErr)}); falling back to JSON…`
+            )
+            fellBackOnRepairError = true
+          }
+        }
+        if (rounds >= MAX_POST_CHECK_REPAIRS || fellBackOnRepairError) {
+          onLog?.(
+            `[check] Falling back code asset "${target.assetId}" to procedural JSON after ${rounds} targeted repair round(s)`
+          )
+          const builtAssets = await designProducerAssets(
+            request!,
+            {
+              ...plan,
+              shots: [
+                {
+                  heading: target.assetId,
+                  narration: target.assetId,
+                  action: target.assetId,
+                  assetIds: [target.assetId],
+                  evidence: [1],
+                  transitionIn: 'cut'
+                }
+              ]
+            },
+            signal,
+            { projectDir }
+          )
+          const builtAsset = builtAssets.find((item) => item.id === target.assetId)
+          if (!builtAsset) {
+            throw checkError
+          }
+          workingAssets[assetIndex] = { mode: 'json-fallback', asset: builtAsset }
+          ;({ codeAssets, jsonAssets, codeAssetIds } = splitMotionAssets(
+            workingAssets,
+            workingFallbackAssets
+          ))
+          assetFiles = await writeAllStagedAssets(staged, codeAssets, jsonAssets)
+          compositionFiles = await rewriteComposition()
+          continue
+        }
       }
 
       if (target?.kind === 'scene') {

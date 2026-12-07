@@ -229,6 +229,23 @@ it('accepts optional depthAndFraming rubric score and averages all five dimensio
   expect(String(init?.body)).toContain('depthAndFraming')
 })
 
+it('parses a Markdown-fenced JSON vision verdict without degrading to manual', async () => {
+  const payload = { status: 'passed', findings: [], evidence }
+  response = () =>
+    new Response(
+      JSON.stringify({
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: { content: `\`\`\`json\n${JSON.stringify(payload, null, 2)}\n\`\`\`` }
+          }
+        ]
+      })
+    )
+  expect(await review()).toEqual({ status: 'passed', findings: [] })
+})
+
 it('auto-detects Gemini vision model via GEMINI_API_KEY when ORCA_VIDEO_STUDIO_VISION_MODEL is unset', () => {
   const keys = [
     'ORCA_VIDEO_STUDIO_VISION_MODEL',

@@ -15,6 +15,7 @@ import {
   CreativeQaRubricSchema,
   type CreativeQaRubric
 } from './creative-qa-findings-log'
+import { stripJsonFence } from './producer-json-request'
 import { creativeVisionIdentity } from './video-producer-vision-identity'
 
 const MAX_SCENES = 12
@@ -279,7 +280,7 @@ export async function reviewGeneratedVideoDraft(params: {
   try {
     const text = await requestRepairVisionReview(config.data, parts, 4096, signal)
     signal.throwIfAborted()
-    const { status, findings, evidence, rubric } = Verdict.parse(JSON.parse(text))
+    const { status, findings, evidence, rubric } = Verdict.parse(JSON.parse(stripJsonFence(text)))
     if (status === 'manual') {
       return manual('The vision model could not review the full draft evidence.')
     }

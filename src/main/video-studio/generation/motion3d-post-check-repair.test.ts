@@ -355,6 +355,180 @@ describe('runCheckWithTargetedRepair & applyGeneratedMotionRevision', () => {
     expect(res.compositionFiles).not.toContain('scenes/scene-1.js')
   })
 
+  it('Case D: falls back an asset to json-fallback after 2 failed post-check repairs, removes stale model module, and updates stage.js', async () => {
+    const staged = await mkdtemp(join(tmpdir(), 'orca-repair-asset-fallback-'))
+    tempDirs.push(staged)
+    const project = makeProject('repair-asset-fallback', 4)
+    const deps = makeDeps()
+    const signal = new AbortController().signal
+    const workingAssets: GeneratedMotionAsset[] = [makeCodeAsset('bike'), makeCodeAsset('lamp')]
+    const workingFallbackAssets: GeneratedVideoAsset[] = []
+    const shots: GeneratedShot[] = [makeCodeShot('Rolling bike', ['bike', 'lamp'], 'scene1-v0')]
+    const plan: ProducerScript = {
+      title: project.title,
+      idea: project.prompt,
+      language: 'en',
+      shots
+    }
+
+    await scaffoldHyperFramesComposition(staged, project)
+    const { codeAssets, jsonAssets, codeAssetIds } = splitMotionAssets(workingAssets)
+    const initialAssetFiles = await writeAllStagedAssets(staged, codeAssets, jsonAssets)
+    const initialCompositionFiles = await writeMotion3dProductionComposition({
+      project,
+      shots,
+      codeAssetIds,
+      language: plan.language,
+      idea: plan.idea,
+      staged,
+      deps,
+      signal
+    })
+
+    expect(await readFile(join(staged, 'stage.js'), 'utf8')).toContain('./assets/models/bike.js')
+
+    let revisionCalls = 0
+    let fallbackCalls = 0
+    const request: VideoProducerRequest = async (role, prompt) => {
+      if (role === 'revision') {
+        revisionCalls += 1
+        return JSON.stringify({
+          id: 'bike',
+          label: 'bike',
+          parts: ['main'],
+          code: `const root = new THREE.Group(); const main = kit.ring(0.${revisionCalls + 3}, 0.08, kit.mat("#f97316")); root.add(main); return { root, parts: { main } };`
+        })
+      }
+      if (role === 'asset-artist') {
+        fallbackCalls += 1
+        expect(prompt).toContain('"requestedIds":["bike"]')
+        return JSON.stringify([{ ...jsonCupAsset, id: 'bike', label: 'Fallback Bike' }])
+      }
+      throw new Error(`Unexpected role: ${role}`)
+    }
+
+    const adapter = makeCheckAdapter(async (dir, attempt) => {
+      if (attempt <= 3) {
+        return 'asset:bike: empty Box3'
+      }
+      expect(await stat(join(dir, 'assets', 'models', 'bike.js')).catch(() => null)).toBeNull()
+      expect(await readFile(join(dir, 'assets', 'models', 'lamp.js'), 'utf8')).toContain(
+        'kit.roundedBlock'
+      )
+      expect(await readFile(join(dir, 'assets', 'generated', 'bike.json'), 'utf8')).toContain(
+        'Fallback Bike'
+      )
+      const stageJs = await readFile(join(dir, 'stage.js'), 'utf8')
+      expect(stageJs).not.toContain('./assets/models/bike.js')
+      expect(stageJs).toContain('./assets/models/lamp.js')
+      expect(stageJs).toContain('assets/generated/bike.json')
+      return null
+    })
+
+    const res = await runCheckWithTargetedRepair({
+      staged,
+      project,
+      plan,
+      shots,
+      workingAssets,
+      workingFallbackAssets,
+      initialAssetFiles,
+      initialCompositionFiles,
+      request,
+      research: null,
+      adapter,
+      deps,
+      signal
+    })
+
+    expect(res.verified.check.passed).toBe(true)
+    expect(revisionCalls).toBe(2)
+    expect(fallbackCalls).toBe(1)
+    expect(workingAssets[0]!.mode).toBe('json-fallback')
+    expect(workingAssets[1]!.mode).toBe('code')
+    expect(res.assetFiles).toContain('assets/generated/bike.json')
+    expect(res.assetFiles).not.toContain('assets/models/bike.js')
+  })
+
+  it('Case E: falls back an asset to json-fallback immediately when reviseCodeAsset throws on validation', async () => {
+    const staged = await mkdtemp(join(tmpdir(), 'orca-repair-asset-throw-'))
+    tempDirs.push(staged)
+    const project = makeProject('repair-asset-throw', 4)
+    const deps = makeDeps()
+    const signal = new AbortController().signal
+    const workingAssets: GeneratedMotionAsset[] = [makeCodeAsset('bike')]
+    const workingFallbackAssets: GeneratedVideoAsset[] = []
+    const shots: GeneratedShot[] = [makeCodeShot('Rolling bike', ['bike'], 'scene1-v0')]
+    const plan: ProducerScript = {
+      title: project.title,
+      idea: project.prompt,
+      language: 'en',
+      shots
+    }
+
+    await scaffoldHyperFramesComposition(staged, project)
+    const { codeAssets, jsonAssets, codeAssetIds } = splitMotionAssets(workingAssets)
+    const initialAssetFiles = await writeAllStagedAssets(staged, codeAssets, jsonAssets)
+    const initialCompositionFiles = await writeMotion3dProductionComposition({
+      project,
+      shots,
+      codeAssetIds,
+      language: plan.language,
+      idea: plan.idea,
+      staged,
+      deps,
+      signal
+    })
+
+    const request: VideoProducerRequest = async (role) => {
+      if (role === 'revision') {
+        return JSON.stringify({
+          id: 'bike',
+          label: 'bike',
+          parts: ['main'],
+          code: 'window.location.href = "https://invalid.example"; return { root: new THREE.Group(), parts: {} };'
+        })
+      }
+      if (role === 'asset-artist') {
+        return JSON.stringify([{ ...jsonCupAsset, id: 'bike', label: 'Fallback Bike' }])
+      }
+      throw new Error(`Unexpected role: ${role}`)
+    }
+
+    const adapter = makeCheckAdapter(async (dir, attempt) => {
+      if (attempt === 1) {
+        return 'asset:bike: runtime failure'
+      }
+      expect(await stat(join(dir, 'assets', 'models', 'bike.js')).catch(() => null)).toBeNull()
+      expect(await readFile(join(dir, 'assets', 'generated', 'bike.json'), 'utf8')).toContain(
+        'Fallback Bike'
+      )
+      expect(await readFile(join(dir, 'stage.js'), 'utf8')).not.toContain('./assets/models/bike.js')
+      return null
+    })
+
+    const res = await runCheckWithTargetedRepair({
+      staged,
+      project,
+      plan,
+      shots,
+      workingAssets,
+      workingFallbackAssets,
+      initialAssetFiles,
+      initialCompositionFiles,
+      request,
+      research: null,
+      adapter,
+      deps,
+      signal
+    })
+
+    expect(res.verified.check.passed).toBe(true)
+    expect(workingAssets[0]!.mode).toBe('json-fallback')
+    expect(res.assetFiles).toContain('assets/generated/bike.json')
+    expect(res.assetFiles).not.toContain('assets/models/bike.js')
+  })
+
   it('Case C: lets scene-<N> layout/overlap errors on a json-fallback scene fall through to layout clamp repair', async () => {
     const staged = await mkdtemp(join(tmpdir(), 'orca-repair-clamp-'))
     tempDirs.push(staged)

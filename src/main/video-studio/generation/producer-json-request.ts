@@ -34,7 +34,7 @@ export function videoProducerRequest(
   )
 }
 
-function stripJsonFence(text: string): string {
+export function stripJsonFence(text: string): string {
   const withoutThinking = text.replace(/^\s*(?:<think>[\s\S]*?<\/think>\s*)+/i, '').trim()
   if (withoutThinking.startsWith('{') || withoutThinking.startsWith('[')) {
     return withoutThinking

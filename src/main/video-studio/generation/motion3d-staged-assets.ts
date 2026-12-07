@@ -1,4 +1,10 @@
-import type { GeneratedCodeAsset, GeneratedMotionAsset } from './motion3d-asset-coder'
+import { rm } from 'node:fs/promises'
+import { resolveContainedPath } from '../video-studio-path-containment'
+import {
+  generatedCodeAssetPath,
+  type GeneratedCodeAsset,
+  type GeneratedMotionAsset
+} from './motion3d-asset-coder'
 import type { GeneratedVideoAsset } from './motion3d-assets'
 import { writeGeneratedCodeAssets, writeGeneratedVideoAssets } from './write-motion3d-assets'
 
@@ -39,5 +45,14 @@ export async function writeAllStagedAssets(
 ): Promise<string[]> {
   const codeFiles = await writeGeneratedCodeAssets(staged, codeAssets)
   const jsonFiles = await writeGeneratedVideoAssets(staged, jsonAssets)
+  const codeIds = new Set(codeAssets.map(({ id }) => id))
+  await Promise.all(
+    jsonAssets
+      .filter(({ id }) => !codeIds.has(id))
+      .map(async ({ id }) => {
+        const stalePath = await resolveContainedPath(staged, generatedCodeAssetPath(id))
+        await rm(stalePath, { force: true })
+      })
+  )
   return [...new Set([...codeFiles, ...jsonFiles])]
 }
