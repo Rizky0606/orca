@@ -9,7 +9,13 @@ import {
 } from '../assets/video-studio-asset-invariants'
 import { resolveContainedPath } from '../video-studio-path-containment'
 import { readFileWithSha256, sha256Bytes } from '../video-studio-tx-journal'
+import {
+  GeneratedCodeAssetSchema,
+  generatedCodeAssetPath,
+  type GeneratedCodeAsset
+} from './motion3d-asset-coder'
 import { assetIndex, generatedVideoAssetPath, type GeneratedVideoAsset } from './motion3d-assets'
+import { emitSandboxedAssetModule } from './motion3d-code-sandbox'
 export async function writeGeneratedVideoAssets(
   staged: string,
   assets: readonly GeneratedVideoAsset[]
@@ -104,4 +110,34 @@ export async function writeGeneratedVideoAssets(
     `${JSON.stringify({ ...doc, assets: [...records.values()] }, null, 2)}\n`
   )
   return [ASSET_REGISTRY_RELATIVE_PATH, ...Array.from(indexed.keys(), generatedVideoAssetPath)]
+}
+
+export async function writeGeneratedCodeAssets(
+  staged: string,
+  assets: readonly GeneratedCodeAsset[]
+): Promise<string[]> {
+  if (assets.length === 0) {
+    return []
+  }
+  if (assets.length > 32) {
+    throw new Error('A generation can contain at most 32 code assets')
+  }
+  const seenIds = new Set<string>()
+  const prepared: { relativePath: string; absolute: string; content: string }[] = []
+  for (const raw of assets) {
+    const asset = GeneratedCodeAssetSchema.parse(raw)
+    if (seenIds.has(asset.id)) {
+      throw new Error(`Duplicate generated code asset ID "${asset.id}"`)
+    }
+    seenIds.add(asset.id)
+    const relativePath = generatedCodeAssetPath(asset.id)
+    const content = emitSandboxedAssetModule(asset.id, asset.code)
+    const absolute = await resolveContainedPath(staged, relativePath)
+    prepared.push({ relativePath, absolute, content })
+  }
+  for (const { absolute, content } of prepared) {
+    await mkdir(dirname(absolute), { recursive: true })
+    await writeFile(absolute, content, 'utf8')
+  }
+  return prepared.map(({ relativePath }) => relativePath)
 }
