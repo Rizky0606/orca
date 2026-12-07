@@ -8,6 +8,7 @@ import {
   searchWikipediaPublicSources,
   type ResearchSearchRunner
 } from './motion3d-web-search-adapter'
+import { filterUsableResearchSources, isJunkScrapedSource } from './motion3d-source-hygiene'
 import { requestValidatedProducerJson, type VideoProducerRequest } from './video-producer-planning'
 
 const DeepResearchFollowupSchema = z.strictObject({
@@ -59,8 +60,9 @@ export async function runSequentialSourceQuery(params: {
         fetchTopPages,
         signal
       })
-      if (primary.sources.length > 0) {
-        return { sources: primary.sources, providerLabel: primary.providerUsed }
+      const usablePrimary = filterUsableResearchSources(primary.sources)
+      if (usablePrimary.length > 0) {
+        return { sources: usablePrimary, providerLabel: primary.providerUsed }
       }
       if (usePublicFallbacks && primary.providerUsed === 'duckduckgo') {
         state.primaryUnavailable = true
@@ -74,7 +76,9 @@ export async function runSequentialSourceQuery(params: {
     }
   }
 
-  const searx = await searchLocalSearxng(projectId, query, maxResults, signal).catch(() => [])
+  const searx = filterUsableResearchSources(
+    await searchLocalSearxng(projectId, query, maxResults, signal).catch(() => [])
+  )
   if (searx.length > 0) {
     return { sources: searx, providerLabel: 'searxng' }
   }
@@ -136,6 +140,9 @@ function mergeUniqueSources(
   const seen = new Set(existing.map((item) => item.url.toLowerCase()))
   const merged = [...existing]
   for (const item of incoming) {
+    if (isJunkScrapedSource(item)) {
+      continue
+    }
     const key = item.url.toLowerCase()
     if (!seen.has(key)) {
       seen.add(key)

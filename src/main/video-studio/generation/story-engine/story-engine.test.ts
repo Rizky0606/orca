@@ -365,6 +365,38 @@ it('rejects weak/cliché scripts at critic gate and accepts revised script that 
   const lint = lintBeatScript(badScript, analogy, 2)
   expect(lint.length).toBeGreaterThanOrEqual(3)
 
+  const disclaimerScript: BeatScript = {
+    schemaVersion: 1,
+    style: 'detektif',
+    language: 'id',
+    beats: [
+      {
+        beat: 'hook',
+        targetSeconds: 3,
+        line: 'Kenapa kabel putus di ujung?',
+        mappingRef: null
+      },
+      {
+        beat: 'mechanism',
+        targetSeconds: 8,
+        line: 'Kutipan yang tersedia belum memberi jawabannya soal retak mikro.',
+        mappingRef: 0
+      },
+      {
+        beat: 'payoff',
+        targetSeconds: 6,
+        line: 'Available excerpts do not explain the exact threshold.',
+        mappingRef: 0
+      }
+    ]
+  }
+  const disclaimerFindings = lintBeatScript(disclaimerScript, analogy, 2).filter(
+    (finding) =>
+      finding.criterion === 'spokenNaturalness' &&
+      finding.issue.toLowerCase().includes('meta-source disclaimer')
+  )
+  expect(disclaimerFindings).toHaveLength(2)
+
   let writerCalls = 0
   const result = await writeAndCritiqueBeatScript({
     title: 'Kenapa kabel cepat rusak',

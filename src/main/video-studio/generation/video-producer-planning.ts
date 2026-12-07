@@ -186,7 +186,7 @@ export async function directProducerVideo(params: {
       delivery,
       outputRule,
       shape,
-      'Review each claim, depicted mechanism and chart value against the supplied sources, claim ledger, and analogy mapping. Return the full corrected script, keeping supported shots and scene order. Replace unsupported details with what the supplied excerpts support. Do not treat an estimate as measured data. Preserve language. Use only source IDs in the supplied list.',
+      'Review each claim, depicted mechanism and chart value against the supplied sources, claim ledger, and analogy mapping. Return the full corrected script, keeping supported shots and scene order. Replace unsupported details with what the supplied excerpts support. Never write meta-source disclaimers (such as "Kutipan yang tersedia tidak merinci..." or "belum memberi jawabannya") into spoken narration. Specific measurements, numbers, and named studies require a traceable source; foundational everyday physical principles may be explained clearly through the analogy while preserving visual mechanism cues such as force arrows and particle flows. Do not treat an estimate as measured data. Preserve language. Use only source IDs in the supplied list.',
       analogy
         ? 'Reject or correct any shot that claims anything outside analogy.mapping and supplied sources. Preserve analogy.breakPoints and valid mappingRef indices.'
         : '',

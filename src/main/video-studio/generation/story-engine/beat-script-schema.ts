@@ -87,6 +87,12 @@ const GENERIC_CTA_PATTERNS = [
   /like,?\s*comment,?\s*(and|dan)\s*subscribe/i
 ]
 
+const META_DISCLAIMER_PATTERNS = [
+  /kutipan (?:yang tersedia|ini) (?:tidak|belum)/i,
+  /sumber (?:yang tersedia|ini) (?:tidak|belum) (?:merinci|menjelaskan|membuktikan)/i,
+  /(?:available )?(?:excerpt|quote|source)s? (?:do|does) not (?:specify|explain|prove|detail)/i
+]
+
 export function computeCriticMetrics(scores: ScriptCriticScores): {
   average: number
   minScore: number
@@ -153,6 +159,14 @@ export function lintBeatScript(
         beat.line,
         `Beat ${index + 1} cites a sourceId outside 1..${sourceCount}.`,
         `Cite only supplied source IDs from 1 to ${sourceCount}.`
+      )
+    }
+    if (META_DISCLAIMER_PATTERNS.some((pattern) => pattern.test(beat.line))) {
+      add(
+        'spokenNaturalness',
+        beat.line,
+        'Narration contains a meta-source disclaimer instead of explaining the mechanism.',
+        'Explain the physical principle directly using the analogy and verified evidence.'
       )
     }
   }
