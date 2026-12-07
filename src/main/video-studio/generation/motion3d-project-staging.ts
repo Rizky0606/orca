@@ -27,6 +27,20 @@ import { inspectMotion3dResearchDraft, type Motion3dResearchDraft } from './moti
 const draftDocuments = ['SCRIPT.md', 'STORYBOARD.md'] as const
 const draftArchiveDir = 'references/research-draft'
 const draftArchives = draftDocuments.map((path) => `${draftArchiveDir}/${path}`)
+const RUNTIME_METADATA_DIRS = new Set(['.orca', 'metrics', 'stages'])
+
+export async function isRuntimeOnlyMotion3dDir(projectDir: string): Promise<boolean> {
+  const info = await lstat(projectDir).catch(() => null)
+  if (!info?.isDirectory() || info.isSymbolicLink()) {
+    return false
+  }
+  const entries = await readdir(projectDir, { withFileTypes: true }).catch(() => null)
+  return Boolean(
+    entries &&
+    entries.length > 0 &&
+    entries.every((entry) => entry.isDirectory() && RUNTIME_METADATA_DIRS.has(entry.name))
+  )
+}
 
 export async function inspectEmptyMotion3dProject(
   projectDir: string
@@ -127,7 +141,7 @@ export async function installStagedMotion3dProject(params: {
   if (!research) {
     const live = await inspectEmptyMotion3dProject(projectDir)
     if (!live) {
-      if (!resumed) {
+      if (!resumed && !(await isRuntimeOnlyMotion3dDir(projectDir))) {
         throw new Error('video_studio_auto_3d_existing_files')
       }
       await locks.withProjectLock(project.id, async () => {

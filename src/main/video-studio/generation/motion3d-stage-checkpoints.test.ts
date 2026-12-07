@@ -1,11 +1,14 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import * as z from 'zod'
+import type { VideoStudioProject } from '../../../shared/video-studio/video-studio-project'
+import { createVideoStudioHostServices } from '../video-studio-host-services'
 import type { GeneratedShot } from './generate-producer-narration'
 import { scoreResearchSourceQuality } from './motion3d-claim-ledger'
 import { researchMotion3dIdea } from './motion3d-idea-research'
+import { installStagedMotion3dProject } from './motion3d-project-staging'
 import {
   computeStageInputHash,
   createStageCheckpointStore,
@@ -178,7 +181,7 @@ it('scores source quality by domain authority and retries alternative search que
                 'Fatigue is the initiation and propagation of cracks under cyclic loading.',
               provider: 'duckduckgo',
               origin: 'web-search',
-              fetchedAt: Date.now()
+              fetchedAt: 1_700_000_000_000
             }
           ]
         }
@@ -189,4 +192,78 @@ it('scores source quality by domain authority and retries alternative search que
   expect(seenQueries).toEqual(['obscure empty query', 'metal fatigue cyclic bending wikipedia'])
   expect(result.sources[0]?.qualityTier).toBe('high')
   expect(result.claims?.[0]).toMatchObject({ id: 'c1', sourceId: 1, status: 'didukung' })
+})
+
+it('installs staged output over runtime-only dirs (stages, metrics, .orca) while rejecting existing user files', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'orca-stage-install-'))
+  tempDirs.push(root)
+  const services = createVideoStudioHostServices(root)
+  const project: VideoStudioProject = {
+    id: 'proj-fresh',
+    title: 'Fresh Auto Video',
+    prompt: '',
+    aspectRatio: '9:16',
+    durationSeconds: 30,
+    workflowStage: 'production',
+    engine: 'hyperframes',
+    fps: 30,
+    renders: [],
+    createdAt: 1000,
+    updatedAt: 1000
+  }
+  try {
+    const projectDir = join(root, 'projects', 'proj-fresh')
+    const stagedDir = join(root, 'projects', '.motion3d-staged')
+    await mkdir(join(projectDir, 'stages'), { recursive: true })
+    await mkdir(join(projectDir, 'metrics'), { recursive: true })
+    await mkdir(join(projectDir, '.orca', 'tts-cache'), { recursive: true })
+    await writeFile(join(projectDir, 'metrics', 'llm-calls.jsonl'), '{"role":"analogy"}\n')
+    await writeFile(join(projectDir, '.orca', 'tts-cache', 'clip.mp3'), 'cached-audio')
+
+    await mkdir(join(stagedDir, 'stages'), { recursive: true })
+    await writeFile(join(stagedDir, 'index.html'), '<html>staged</html>')
+    await writeFile(join(stagedDir, 'stages', 'stage-manifest.json'), '{}')
+
+    await installStagedMotion3dProject({
+      staged: stagedDir,
+      projectDir,
+      project,
+      research: null,
+      resumed: false,
+      generatedFiles: ['index.html'],
+      trustStore: services.trustStore,
+      locks: services.locks,
+      tx: services.tx,
+      signal: new AbortController().signal
+    })
+
+    expect(await readFile(join(projectDir, 'index.html'), 'utf8')).toBe('<html>staged</html>')
+    expect(await readFile(join(projectDir, 'metrics', 'llm-calls.jsonl'), 'utf8')).toBe(
+      '{"role":"analogy"}\n'
+    )
+    expect(await readFile(join(projectDir, '.orca', 'tts-cache', 'clip.mp3'), 'utf8')).toBe(
+      'cached-audio'
+    )
+
+    const customDir = join(root, 'projects', 'proj-custom')
+    await mkdir(customDir, { recursive: true })
+    await writeFile(join(customDir, 'index.html'), '<html>custom</html>')
+    await expect(
+      installStagedMotion3dProject({
+        staged: stagedDir,
+        projectDir: customDir,
+        project,
+        research: null,
+        resumed: false,
+        generatedFiles: ['index.html'],
+        trustStore: services.trustStore,
+        locks: services.locks,
+        tx: services.tx,
+        signal: new AbortController().signal
+      })
+    ).rejects.toThrow('video_studio_auto_3d_existing_files')
+  } finally {
+    await services.watcher.dispose()
+    services.trustStore.close()
+  }
 })

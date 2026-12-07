@@ -33,7 +33,8 @@ import {
 import { motion3dFallbackModelsFromHost, motion3dModelFromHost } from './motion3d-plan'
 import {
   inspectEmptyMotion3dProject,
-  installStagedMotion3dProject
+  installStagedMotion3dProject,
+  isRuntimeOnlyMotion3dDir
 } from './motion3d-project-staging'
 import { inspectMotion3dResearchDraft } from './motion3d-research-draft'
 import { motion3dReviewScenes } from './motion3d-review-scenes'
@@ -80,13 +81,14 @@ export async function prepareMotion3dProject(params: {
   const { projectDir, adapter, deps, trustStore, locks, tx, signal, stage, onLog } = params
   const empty = await inspectEmptyMotion3dProject(projectDir)
   const hasCheckpoints = !empty && (await hasMotion3dStageCheckpoints(projectDir))
+  const runtimeOnly = !empty && !hasCheckpoints && (await isRuntimeOnlyMotion3dDir(projectDir))
   const research =
-    empty || hasCheckpoints
+    empty || hasCheckpoints || runtimeOnly
       ? null
       : await inspectMotion3dResearchDraft(projectDir, params.project, trustStore).catch(() => null)
   if (
-    (!empty && !research && !hasCheckpoints) ||
-    (!empty && !hasCheckpoints && params.generation?.idea)
+    (!empty && !research && !hasCheckpoints && !runtimeOnly) ||
+    (!empty && !hasCheckpoints && !runtimeOnly && params.generation?.idea)
   ) {
     throw new Error('video_studio_auto_3d_existing_files')
   }

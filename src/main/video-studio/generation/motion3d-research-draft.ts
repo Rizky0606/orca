@@ -73,6 +73,8 @@ const scaffoldDirectories = new Set([
   'styles'
 ])
 
+const RUNTIME_DRAFT_IGNORE_DIRS = new Set(['stages', 'metrics', '.orca/tts-cache'])
+
 async function readScaffoldFiles(
   projectDir: string,
   knownFiles: Set<string>,
@@ -83,6 +85,9 @@ async function readScaffoldFiles(
 ): Promise<Map<string, DraftFile> | null> {
   for (const entry of await readdir(join(projectDir, relativeDir), { withFileTypes: true })) {
     const path = relativeDir ? `${relativeDir}/${entry.name}` : entry.name
+    if (entry.isDirectory() && RUNTIME_DRAFT_IGNORE_DIRS.has(path)) {
+      continue
+    }
     if (entry.isDirectory() && knownDirectories.has(path)) {
       if (
         !(await readScaffoldFiles(
