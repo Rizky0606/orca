@@ -10,6 +10,7 @@ import type {
 import type { VideoStudioLockCoordinator } from '../video-studio-locks'
 import { resolveContainedPath } from '../video-studio-path-containment'
 import type { VideoStudioTransactionCoordinator } from '../video-studio-transactions'
+import { readErrorCode } from '../video-studio-tx-journal'
 import { checkStagedMotion3dComposition } from './motion3d-project-staging'
 import type { Motion3dResearchDraft } from './motion3d-research-draft'
 
@@ -17,7 +18,7 @@ const stagingExclusions = ['renders', '.hyperframes', '.orca', '.git', 'node_mod
 
 async function readExistingSha256(filePath: string): Promise<string | null> {
   const bytes = await readFile(filePath).catch((error: unknown) => {
-    if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+    if (readErrorCode(error) === 'ENOENT') {
       return null
     }
     throw error

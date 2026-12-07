@@ -4,11 +4,7 @@ import type {
   VideoRenderEngineAdapter
 } from '../engines/video-render-engine'
 import type { GeneratedShot } from './generate-producer-narration'
-import {
-  reviseCodeAsset,
-  type GeneratedCodeAsset,
-  type GeneratedMotionAsset
-} from './motion3d-asset-coder'
+import { reviseCodeAsset, type GeneratedMotionAsset } from './motion3d-asset-coder'
 import type { GeneratedVideoAsset } from './motion3d-assets'
 import type { Motion3dOpenMotionPreset } from './motion3d-openmotion-preset'
 import { writeMotion3dProductionComposition } from './motion3d-production-composition'
@@ -146,7 +142,8 @@ export async function runCheckWithTargetedRepair(params: {
         const assetIndex = workingAssets.findIndex(
           (item) => item.mode === 'code' && item.id === target.assetId
         )
-        if (assetIndex === -1) {
+        const currentAsset = assetIndex === -1 ? undefined : workingAssets[assetIndex]
+        if (!currentAsset || currentAsset.mode !== 'code') {
           throw checkError
         }
         const key = `asset:${target.assetId}`
@@ -160,7 +157,7 @@ export async function runCheckWithTargetedRepair(params: {
           try {
             workingAssets[assetIndex] = await reviseCodeAsset({
               request: request!,
-              asset: workingAssets[assetIndex] as GeneratedCodeAsset,
+              asset: currentAsset,
               plan,
               errorDetail: target.message,
               signal

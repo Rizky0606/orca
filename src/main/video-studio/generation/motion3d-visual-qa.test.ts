@@ -271,7 +271,7 @@ it('scores QA rubric, logs findings to qa-findings.jsonl, and summarizes recurri
   ).toBe(7.6)
 
   await appendQaFindingsLog(dir, {
-    timestamp: new Date().toISOString(),
+    timestamp: '2026-12-07T00:00:00.000Z',
     projectId: 'p1',
     attempt: 0,
     status: 'revision',
@@ -291,7 +291,7 @@ it('scores QA rubric, logs findings to qa-findings.jsonl, and summarizes recurri
     ]
   })
   await appendQaFindingsLog(dir, {
-    timestamp: new Date().toISOString(),
+    timestamp: '2026-12-07T00:00:00.000Z',
     projectId: 'p1',
     attempt: 1,
     status: 'revision',

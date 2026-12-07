@@ -70,7 +70,7 @@ describe('motion3d-source-hygiene', () => {
             snippet: 'Running browser verification... JavaScript required to continue.',
             provider: 'duckduckgo',
             origin: 'web-search',
-            fetchedAt: Date.now()
+            fetchedAt: 1_700_000_000_000
           }
         ]
       }),

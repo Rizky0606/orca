@@ -9,7 +9,6 @@ import type { GeneratedShot } from './generate-producer-narration'
 import {
   generatedCodeAssetPath,
   reviseCodeAsset,
-  type GeneratedCodeAsset,
   type GeneratedMotionAsset
 } from './motion3d-asset-coder'
 import type { GeneratedVideoAsset } from './motion3d-assets'
@@ -101,12 +100,13 @@ export function createMotion3dRevisionHandler(params: {
             const assetIndex = nextAssets.findIndex(
               (item) => item.mode === 'code' && item.id === assetId
             )
-            if (assetIndex === -1) {
+            const targetAsset = assetIndex === -1 ? undefined : nextAssets[assetIndex]
+            if (!targetAsset || targetAsset.mode !== 'code') {
               continue
             }
             const revisedAsset = await reviseCodeAsset({
               request,
-              asset: nextAssets[assetIndex] as GeneratedCodeAsset,
+              asset: targetAsset,
               plan: effectivePlan,
               errorDetail: feedbackMessages.join('; '),
               signal

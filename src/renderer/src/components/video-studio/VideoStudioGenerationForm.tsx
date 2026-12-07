@@ -55,7 +55,7 @@ export function VideoStudioGenerationForm({
             disabled={!canGenerate}
             onCheckedChange={(checked) => setVisionQaEnabled(checked === true)}
           />
-          <Label htmlFor={visionQaId} variant="settings" className="font-normal">
+          <Label htmlFor={visionQaId} variant="settings">
             {t(
               'videoStudio.visionQaSelfReview',
               'Visual QA self-review ({{modelId}} · {{provider}})',

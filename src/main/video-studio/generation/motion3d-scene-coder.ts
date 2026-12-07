@@ -64,9 +64,7 @@ function normalizeSceneCodeInput(raw: unknown): unknown {
   if (rawBeats && beatMax > 1) {
     next.beats = rawBeats.map((b) => {
       const at = beatAt(b)
-      return at !== undefined
-        ? { ...(b as Record<string, unknown>), at: roundUnit(at / beatMax) }
-        : b
+      return at !== undefined && isRec(b) ? { ...b, at: roundUnit(at / beatMax) } : b
     })
     if (isRec(next.hud)) {
       next.hud = normalizeHudRecord(next.hud, rawBeats)

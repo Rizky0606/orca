@@ -142,6 +142,7 @@ it('normalizes TorusGeometry outer radius, enables PMREM studio IBL, and embeds 
   expect(composed.stageJs).toContain('function createCinemaKit()')
   expect(composed.stageJs).toContain('0.5 - tubeR')
 
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: new Function evaluates the embedded CINEMA_KIT_SOURCE string under test and returns { createStudioEnvironment, createCinemaKit }.
   const loadCinemaKit = new Function(
     'THREE',
     `${CINEMA_KIT_SOURCE}; return { createStudioEnvironment, createCinemaKit }`
@@ -292,6 +293,7 @@ it('builds a hybrid composition mixing a code scene and a json-fallback scene', 
   expect(built.scenes[0]).toContain('01 · FENOMENA')
   expect(built.scenes[0]).toContain('PUTARAN')
 
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: new Function evaluates the embedded STAGE_EDITORIAL_RUNTIME_SOURCE string under test and returns resolveViewAnchor.
   const loadResolveViewAnchor = new Function(
     'THREE',
     `${STAGE_EDITORIAL_RUNTIME_SOURCE}; return resolveViewAnchor`

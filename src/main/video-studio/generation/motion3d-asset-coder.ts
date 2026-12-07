@@ -170,7 +170,8 @@ async function requestBatch(
       if (parsed.success && chunkSet.has(parsed.data.id) && !candidates.has(parsed.data.id)) {
         candidates.set(parsed.data.id, parsed.data)
       } else if (!parsed.success && rawItem && typeof rawItem === 'object') {
-        const rec = rawItem as Record<string, unknown>
+        const parsedRec = z.record(z.string(), z.unknown()).safeParse(rawItem)
+        const rec = parsedRec.success ? parsedRec.data : {}
         const rawId = typeof rec.id === 'string' ? rec.id : undefined
         if (rawId && chunkSet.has(rawId) && !candidates.has(rawId) && !errors.has(rawId)) {
           errors.set(rawId, {

@@ -242,8 +242,8 @@ describe('runCheckWithTargetedRepair & applyGeneratedMotionRevision', () => {
     expect(llmCalls).toHaveLength(1)
     expect(llmCalls[0]).toContain('"id":"bike"')
     expect(llmCalls[0]).toContain('empty Box3')
-    expect((workingAssets[0] as GeneratedCodeAsset).code).toBe(repairedCode)
-    expect((workingAssets[1] as GeneratedCodeAsset).code).not.toBe(repairedCode)
+    expect(workingAssets[0]).toMatchObject({ mode: 'code', code: repairedCode })
+    expect(workingAssets[1]).not.toMatchObject({ code: repairedCode })
   })
 
   it('Case B: runs 2 targeted scene-1 repairs then falls back ONLY scene-1 to json-fallback while keeping scene-2 in code mode', async () => {

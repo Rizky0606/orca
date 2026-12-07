@@ -26,7 +26,7 @@ const sampleResearch: Motion3dResearchContext = {
       title: 'Fatigue (material)',
       domain: 'en.wikipedia.org',
       snippet: 'Fatigue is progressive localized structural damage under cyclic loading.',
-      accessedAt: Date.now(),
+      accessedAt: 1_700_000_000_000,
       origin: 'general-chat-search',
       verificationStatus: 'verified',
       claimIds: [],
@@ -40,7 +40,7 @@ const sampleResearch: Motion3dResearchContext = {
       domain: 'britannica.com',
       snippet:
         'Stranded copper conductors flex better, though individual strands still break over cycles.',
-      accessedAt: Date.now(),
+      accessedAt: 1_700_000_000_000,
       origin: 'general-chat-search',
       verificationStatus: 'verified',
       claimIds: [],
@@ -178,7 +178,7 @@ it('deduplicates reworded topics with Jaccard >= 0.6 and prevents two auto runs 
         snippet: 'Verified excerpt explaining the physical mechanism clearly.',
         provider: 'duckduckgo' as const,
         origin: 'web-search' as const,
-        fetchedAt: Date.now()
+        fetchedAt: 1_700_000_000_000
       }
     ]
   })

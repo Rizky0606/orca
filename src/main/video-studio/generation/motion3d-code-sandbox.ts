@@ -37,7 +37,7 @@ const SHADOW_HEADER =
     .map((name) => `  const ${name} = undefined;`)
     .join('\n')
 
-const ESCAPED_CHARS = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v' } as const
+const ESC: Record<string, string> = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v' }
 
 const SKIP_RE = /(?:\s+|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?(?:\*\/|$))+/y
 const SINGLE_STR_RE = /'((?:\\[\s\S]|[^'\\])*)(?:'|$)/y
@@ -65,9 +65,7 @@ function decodeJsStringEscapes(raw: string): string {
       if (oct !== undefined) {
         return String.fromCharCode(Number.parseInt(oct, 8))
       }
-      return single === undefined
-        ? ''
-        : (ESCAPED_CHARS[single as keyof typeof ESCAPED_CHARS] ?? single)
+      return single === undefined ? '' : Object.hasOwn(ESC, single) ? ESC[single] : single
     }
   )
 }
