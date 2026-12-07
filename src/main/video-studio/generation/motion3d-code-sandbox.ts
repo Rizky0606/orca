@@ -27,7 +27,7 @@ const FORBIDDEN_MEMBER_PATTERNS: readonly [RegExp, string][] = [
 const FORBIDDEN_URL_SCHEME = /(?:https?|wss?|file):\/\/|\b(?:data|javascript):/i
 const FORBIDDEN_PROPERTY_LITERALS = new Set(['__proto__', 'constructor', 'prototype'])
 const REGEX_PREFIX_KEYWORDS = new Set(
-  'return throw case delete void typeof in instanceof new else do await yield'.split(' ')
+  'return throw case delete void typeof in instanceof new else do await yield of'.split(' ')
 )
 const CONTROL_HEADER_KEYWORDS = new Set(['if', 'while', 'for', 'with'])
 

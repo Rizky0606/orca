@@ -135,6 +135,14 @@ describe('motion3d-code-sandbox', () => {
       'const of = 5; of / 2; window.fetch("x");\nreturn { root: new THREE.Group(), parts: {} };'
     ],
     [
+      'division after contextual of identifier wrapping window.fetch across slashes',
+      'const of = 5; of / window.fetch("x") / 2;\nreturn { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'for-of regex literal with // inside character class hiding constructor escape',
+      'for (const x of /[//]/g.source) { ({}).constructor.constructor("return 1")(); }\nreturn { root: new THREE.Group(), parts: {} };'
+    ],
+    [
       'unicode line separator comment bypass',
       '// comment\u2028window.fetch("/x");\nreturn { root: new THREE.Group(), parts: {} };'
     ],
