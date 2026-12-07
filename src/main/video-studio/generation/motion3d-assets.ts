@@ -8,6 +8,7 @@ import {
   validateCalloutAnchors,
   WireframeEdgesSchema
 } from './motion3d-editorial-spec'
+import { normalizeSceneMotionInput } from './motion3d-scene-normalizer'
 import {
   camera,
   color,
@@ -138,36 +139,8 @@ export const GeneratedVideoAssetSchema = z
   })
 export type GeneratedVideoAsset = z.infer<typeof GeneratedVideoAssetSchema>
 
-function unwrapSingleSceneMotion(raw: unknown): unknown {
-  if (Array.isArray(raw) && raw.length === 1 && raw[0] && typeof raw[0] === 'object') {
-    return raw[0]
-  }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return raw
-  }
-  const obj = raw as Record<string, unknown>
-  if (obj.assets !== undefined || obj.camera !== undefined) {
-    return raw
-  }
-  if (
-    Array.isArray(obj.scenes) &&
-    obj.scenes.length > 0 &&
-    obj.scenes[0] &&
-    typeof obj.scenes[0] === 'object'
-  ) {
-    return obj.scenes[0]
-  }
-  if (obj.scene && typeof obj.scene === 'object' && !Array.isArray(obj.scene)) {
-    return obj.scene
-  }
-  if (obj.motion && typeof obj.motion === 'object' && !Array.isArray(obj.motion)) {
-    return obj.motion
-  }
-  return raw
-}
-
 export const GeneratedSceneMotionSchema = z.preprocess(
-  unwrapSingleSceneMotion,
+  normalizeSceneMotionInput,
   z
     .strictObject({
       assets: z.array(placement).min(1).max(64),
