@@ -101,7 +101,7 @@ export async function runCheckWithTargetedRepair(params: {
     workingAssets,
     workingFallbackAssets
   )
-  const maxCheckAttempts = Math.max(12, shots.length * 4 + 4)
+  const maxCheckAttempts = Math.max(12, (shots.length + codeAssets.length) * 4 + 4)
   const repairCounts = new Map<string, number>()
   const fallbackScenes = new Set<number>()
   let layoutClamped = false
@@ -170,75 +170,74 @@ export async function runCheckWithTargetedRepair(params: {
         const { sceneIndex, message } = target
         const shot = shots[sceneIndex]
         if (
-          !shot ||
-          shot.visualMode === 'json-fallback' ||
-          !shot.sceneCode ||
-          fallbackScenes.has(sceneIndex)
+          shot &&
+          shot.visualMode !== 'json-fallback' &&
+          shot.sceneCode &&
+          !fallbackScenes.has(sceneIndex)
         ) {
-          throw checkError
-        }
-        const key = `scene-${sceneIndex + 1}`
-        const rounds = repairCounts.get(key) ?? 0
-        let fellBackOnRepairError = false
-        if (rounds < MAX_POST_CHECK_REPAIRS) {
-          repairCounts.set(key, rounds + 1)
-          onLog?.(
-            `[check] Repairing ${key} code module (round ${rounds + 1}/${MAX_POST_CHECK_REPAIRS}): ${message}`
-          )
-          try {
-            const revisedSceneCode = await reviseSceneCode({
+          const key = `scene-${sceneIndex + 1}`
+          const rounds = repairCounts.get(key) ?? 0
+          let fellBackOnRepairError = false
+          if (rounds < MAX_POST_CHECK_REPAIRS) {
+            repairCounts.set(key, rounds + 1)
+            onLog?.(
+              `[check] Repairing ${key} code module (round ${rounds + 1}/${MAX_POST_CHECK_REPAIRS}): ${message}`
+            )
+            try {
+              const revisedSceneCode = await reviseSceneCode({
+                request: request!,
+                shot,
+                sceneIndex,
+                assets: workingAssets,
+                previous: shot.sceneCode,
+                feedback: [message],
+                narrationSeconds: shot.audioSeconds,
+                durationSeconds: shot.durationSeconds,
+                captions: shot.captions,
+                signal
+              })
+              shots[sceneIndex] = { ...shot, sceneCode: revisedSceneCode }
+              compositionFiles = await rewriteComposition()
+              continue
+            } catch (repairErr) {
+              signal.throwIfAborted()
+              onLog?.(
+                `[check] ${key} targeted repair failed (${extractErrorDetail(repairErr)}); falling back to JSON…`
+              )
+              fellBackOnRepairError = true
+            }
+          }
+          if (rounds >= MAX_POST_CHECK_REPAIRS || fellBackOnRepairError) {
+            fallbackScenes.add(sceneIndex)
+            onLog?.(
+              `[check] Falling back ONLY ${key} to procedural JSON after ${rounds} targeted repair round(s)`
+            )
+            const { extraAssets, motion } = await fallbackSceneToJson({
               request: request!,
               shot,
-              sceneIndex,
-              assets: workingAssets,
-              previous: shot.sceneCode,
-              feedback: [message],
-              narrationSeconds: shot.audioSeconds,
-              durationSeconds: shot.durationSeconds,
-              captions: shot.captions,
+              jsonAssets,
+              priorMotion: shots[sceneIndex - 1]?.motion,
+              plan,
+              projectDir,
               signal
             })
-            shots[sceneIndex] = { ...shot, sceneCode: revisedSceneCode }
+            workingFallbackAssets.push(...extraAssets)
+            ;({ codeAssets, jsonAssets, codeAssetIds } = splitMotionAssets(
+              workingAssets,
+              workingFallbackAssets
+            ))
+            assetFiles = await writeAllStagedAssets(staged, codeAssets, jsonAssets)
+            shots[sceneIndex] = {
+              ...shot,
+              visualMode: 'json-fallback',
+              sceneCode: undefined,
+              motion,
+              engineReason:
+                'Scene fell back to procedural JSON after post-check runtime repair failed.'
+            }
             compositionFiles = await rewriteComposition()
             continue
-          } catch (repairErr) {
-            signal.throwIfAborted()
-            onLog?.(
-              `[check] ${key} targeted repair failed (${extractErrorDetail(repairErr)}); falling back to JSON…`
-            )
-            fellBackOnRepairError = true
           }
-        }
-        if (rounds >= MAX_POST_CHECK_REPAIRS || fellBackOnRepairError) {
-          fallbackScenes.add(sceneIndex)
-          onLog?.(
-            `[check] Falling back ONLY ${key} to procedural JSON after ${rounds} targeted repair round(s)`
-          )
-          const { extraAssets, motion } = await fallbackSceneToJson({
-            request: request!,
-            shot,
-            jsonAssets,
-            priorMotion: shots[sceneIndex - 1]?.motion,
-            plan,
-            projectDir,
-            signal
-          })
-          workingFallbackAssets.push(...extraAssets)
-          ;({ codeAssets, jsonAssets, codeAssetIds } = splitMotionAssets(
-            workingAssets,
-            workingFallbackAssets
-          ))
-          assetFiles = await writeAllStagedAssets(staged, codeAssets, jsonAssets)
-          shots[sceneIndex] = {
-            ...shot,
-            visualMode: 'json-fallback',
-            sceneCode: undefined,
-            motion,
-            engineReason:
-              'Scene fell back to procedural JSON after post-check runtime repair failed.'
-          }
-          compositionFiles = await rewriteComposition()
-          continue
         }
       }
 

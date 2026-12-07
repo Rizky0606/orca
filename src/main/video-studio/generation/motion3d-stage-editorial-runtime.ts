@@ -168,7 +168,7 @@ function clearCalloutLayer() {
 
 function resolveViewAnchor(anchors, anchorKey) {
   if (!anchors || !anchorKey) return undefined
-  if (anchors[anchorKey]) return anchors[anchorKey]
+  if (Object.hasOwn(anchors, anchorKey)) return anchors[anchorKey]
   const norm = (value) => String(value).toLowerCase().replace(/[^a-z0-9]/g, '')
   const target = norm(anchorKey)
   for (const key of Object.keys(anchors)) {

@@ -5,6 +5,7 @@ import { buildMotion3dComposition } from './motion3d-composition'
 import { GeneratedSceneMotionSchema } from './motion3d-assets'
 import { renderEditorialSceneHeader } from './motion3d-editorial-overlay'
 import { GeneratedSceneCodeSchema } from './motion3d-scene-coder'
+import { STAGE_EDITORIAL_RUNTIME_SOURCE } from './motion3d-stage-editorial-runtime'
 import { STAGE_SCENE_SOURCE } from './motion3d-stage-scene'
 
 const motion = GeneratedSceneMotionSchema.parse({
@@ -290,4 +291,20 @@ it('builds a hybrid composition mixing a code scene and a json-fallback scene', 
   expect(built.stageJs).toContain('resolveViewAnchor')
   expect(built.scenes[0]).toContain('01 · FENOMENA')
   expect(built.scenes[0]).toContain('PUTARAN')
+
+  const loadResolveViewAnchor = new Function(
+    'THREE',
+    `${STAGE_EDITORIAL_RUNTIME_SOURCE}; return resolveViewAnchor`
+  ) as (three: unknown) => (anchors: Record<string, unknown> | undefined, key: string) => unknown
+  const resolveViewAnchor = loadResolveViewAnchor({
+    Vector3: class {},
+    Object3D: class {},
+    Color: class {}
+  })
+  const wheelObj = { name: 'rear_wheel' }
+  expect(resolveViewAnchor({ rear_wheel: wheelObj }, 'rear_wheel')).toBe(wheelObj)
+  expect(resolveViewAnchor({ rearWheel: wheelObj }, 'rearwheel')).toBe(wheelObj)
+  expect(resolveViewAnchor({ rearWheel: wheelObj }, 'rear_wheel')).toBe(wheelObj)
+  expect(resolveViewAnchor({ rearWheel: wheelObj }, 'toString')).toBeUndefined()
+  expect(resolveViewAnchor({ rearWheel: wheelObj }, 'constructor')).toBeUndefined()
 })
