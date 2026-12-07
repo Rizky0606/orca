@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest'
+import {
+  emitSandboxedAssetModule,
+  emitSandboxedSceneModule,
+  validateMotion3dCodeBody
+} from './motion3d-code-sandbox'
+
+describe('motion3d-code-sandbox', () => {
+  it('accepts valid deterministic Three.js asset and scene bodies', () => {
+    const assetBody = `
+      const root = new THREE.Group();
+      const wheel = kit.ring(0.45, 0.06, kit.mat('#1e293b', { preset: 'rubber' }));
+      wheel.position.set(0, 0.45, 0);
+      root.add(wheel);
+      return { root, parts: { wheel } };
+    `
+    expect(validateMotion3dCodeBody(assetBody, 'asset')).toMatchObject({ ok: true })
+
+    const sceneBody = `
+      const root = new THREE.Group();
+      const bike = assets.sepeda();
+      kit.fitPortrait(bike.root, { maxWidth: 2.1, groundY: 0 });
+      root.add(bike.root);
+      return {
+        root,
+        anchors: { wheel: bike.parts.wheel },
+        update(localSeconds, progress, camera) {
+          bike.parts.wheel.rotation.z = -localSeconds * 4;
+          kit.orbitCamera(camera, { target: [0, 0.7, 0], radius: 6.8, azimuth: [0.5, -0.25] }, progress);
+        }
+      };
+    `
+    expect(validateMotion3dCodeBody(sceneBody, 'scene')).toMatchObject({ ok: true })
+  })
+
+  it('allows forbidden words inside line and block comments while rejecting real code references', () => {
+    const safeComment = `
+      // Do not use fetch or window or Math.random here; use kit.rand(1).
+      /* Also avoid document, globalThis, https://evil.example, or data:text/javascript */
+      const root = new THREE.Group();
+      const n = kit.rand(1);
+      root.position.y = n * 0.01;
+      return { root, parts: {} };
+    `
+    expect(validateMotion3dCodeBody(safeComment, 'asset')).toMatchObject({ ok: true })
+  })
+
+  it.each([
+    ['fetch call', 'fetch("/secret"); return { root: new THREE.Group(), parts: {} };'],
+    ['window access', 'const x = window.location; return { root: new THREE.Group(), parts: {} };'],
+    [
+      'document access',
+      'document.body.innerHTML = ""; return { root: new THREE.Group(), parts: {} };'
+    ],
+    ['globalThis access', 'const g = globalThis; return { root: new THREE.Group(), parts: {} };'],
+    ['eval call', 'eval("1+1"); return { root: new THREE.Group(), parts: {} };'],
+    [
+      'Function constructor',
+      'new Function("return 1")(); return { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'constructor escape',
+      '({}).constructor.constructor("return this")(); return { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'proto escape',
+      'const a = {}; a.__proto__.x = 1; return { root: new THREE.Group(), parts: {} };'
+    ],
+    ['dynamic import', 'import("./other.js"); return { root: new THREE.Group(), parts: {} };'],
+    ['static import', 'import x from "three"; return { root: new THREE.Group(), parts: {} };'],
+    ['Math.random', 'const r = Math.random(); return { root: new THREE.Group(), parts: {} };'],
+    [
+      'requestAnimationFrame',
+      'requestAnimationFrame(() => {}); return { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'external https url',
+      'const u = "https://evil.example/x.png"; return { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'data url',
+      'const u = "data:text/javascript,alert(1)"; return { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'template literal interpolation with forbidden identifier',
+      'const s = `${window.x}`; return { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'nested template literal with external URL',
+      'const id = 1; const u = `https://evil.example/${id}`; return { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'string inside template interpolation with external URL',
+      'const u = `${"https://evil.example/x"}`; return { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'brace breakout attempt',
+      'return { root: new THREE.Group(), parts: {} }; } function escaped() {'
+    ],
+    ['syntax error', 'const root = new THREE.Group(; return { root, parts: {} };'],
+    ['missing return', 'const root = new THREE.Group();']
+  ])('rejects %s', (_label, body) => {
+    const result = validateMotion3dCodeBody(body, 'asset')
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.violations.length).toBeGreaterThan(0)
+    }
+  })
+
+  it('rejects oversized bodies for asset (>24 KB) and scene (>32 KB)', () => {
+    const hugeAsset = `const a = "${'x'.repeat(24 * 1024 + 1)}"; return { root: new THREE.Group(), parts: {} };`
+    expect(validateMotion3dCodeBody(hugeAsset, 'asset').ok).toBe(false)
+
+    const validScene = `const a = "${'x'.repeat(25 * 1024)}"; return { root: new THREE.Group(), update() {} };`
+    expect(validateMotion3dCodeBody(validScene, 'scene').ok).toBe(true)
+
+    const hugeScene = `const a = "${'x'.repeat(32 * 1024 + 1)}"; return { root: new THREE.Group(), update() {} };`
+    expect(validateMotion3dCodeBody(hugeScene, 'scene').ok).toBe(false)
+  })
+
+  it('emits strict lexical-shadowed ESM modules', () => {
+    const assetMod = emitSandboxedAssetModule(
+      'sepeda',
+      'return { root: new THREE.Group(), parts: {} };'
+    )
+    expect(assetMod).toContain('export function createAsset(THREE, kit)')
+    expect(assetMod).toContain("'use strict'")
+    expect(assetMod).toContain('const window = undefined;')
+
+    const sceneMod = emitSandboxedSceneModule(
+      0,
+      'return { root: new THREE.Group(), update() {} };',
+      '{"eyebrow":"FENOMENA"}'
+    )
+    expect(sceneMod).toContain('export const hud = {"eyebrow":"FENOMENA"}')
+    expect(sceneMod).toContain('export function createScene(THREE, kit, assets)')
+    expect(sceneMod).toContain("'use strict'")
+    expect(sceneMod).toContain('const window = undefined;')
+  })
+
+  it('refuses to emit modules when body or hudJson is invalid', () => {
+    expect(() =>
+      emitSandboxedAssetModule(
+        'evil',
+        'fetch("/leak"); return { root: new THREE.Group(), parts: {} };'
+      )
+    ).toThrow()
+    expect(() =>
+      emitSandboxedSceneModule(0, 'return { root: new THREE.Group(), update() {} };', '{invalid')
+    ).toThrow()
+  })
+})
