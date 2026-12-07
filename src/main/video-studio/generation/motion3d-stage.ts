@@ -5,6 +5,7 @@ import {
   type GeneratedSceneMotion
 } from './motion3d-assets'
 import type { Motion3dOpenMotionPreset } from './motion3d-openmotion-preset'
+import { CINEMA_KIT_SOURCE } from './motion3d-cinema-kit'
 import { STAGE_EDITORIAL_RUNTIME_SOURCE } from './motion3d-stage-editorial-runtime'
 import { STAGE_SCENE_SOURCE } from './motion3d-stage-scene'
 import {
@@ -115,6 +116,7 @@ let views
 let latestTimestamp = window.__hfThreeTime ?? 0
 let lastTimestamp
 
+${CINEMA_KIT_SOURCE}
 ${STAGE_SCENE_SOURCE}
 ${STAGE_EDITORIAL_RUNTIME_SOURCE}
 

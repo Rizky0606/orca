@@ -19,8 +19,9 @@ export function renderEditorialSceneHeader(params: {
       return `<span class="lab-progress-seg ${cls}"></span>`
     }).join('')
     const num = String(sceneIndex + 1).padStart(2, '0')
-    const kicker = eyebrow
-      ? `${num} · ${eyebrow}`
+    const cleanEyebrow = eyebrow?.replace(/^\s*\d{1,2}\s*[·•:/-]\s*/, '').trim()
+    const kicker = cleanEyebrow
+      ? `${num} · ${cleanEyebrow}`
       : `${num} / ${String(totalScenes).padStart(2, '0')}`
     return `    <div class="lab-progress-bar" data-layout-ignore aria-hidden="true">${segs}</div>
     <div class="motion-heading is-lab-hud">

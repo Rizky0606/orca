@@ -1,7 +1,10 @@
 import { expect, it } from 'vitest'
 import { VideoStudioProjectSchema } from '../../../shared/video-studio/video-studio-project'
+import { CINEMA_KIT_SOURCE } from './motion3d-cinema-kit'
 import { buildMotion3dComposition } from './motion3d-composition'
 import { GeneratedSceneMotionSchema } from './motion3d-assets'
+import { renderEditorialSceneHeader } from './motion3d-editorial-overlay'
+import { STAGE_SCENE_SOURCE } from './motion3d-stage-scene'
 
 const motion = GeneratedSceneMotionSchema.parse({
   assets: [{ assetId: 'paper' }],
@@ -88,4 +91,93 @@ it('mounts a Remotion visual and its narration in the same frame slot', () => {
   )
   expect(result.indexHtml).toContain('src="./assets/audio/scene-2.wav" data-start="3"')
   expect(result.productionPlan.scenes[0].assetFiles).toEqual(['assets/generated/paper.json'])
+})
+
+it('strips duplicate numeric prefix from lab-hud eyebrow', () => {
+  const html = renderEditorialSceneHeader({
+    heading: 'Sepeda terus melaju',
+    eyebrow: '01 · PERTANYAAN',
+    overlayStyle: 'lab-hud',
+    sceneIndex: 0,
+    totalScenes: 6
+  })
+  expect(html).toContain('01 · PERTANYAAN')
+  expect(html).not.toContain('01 · 01 ·')
+})
+
+it('normalizes TorusGeometry outer radius, enables PMREM studio IBL, and embeds CINEMA_KIT_SOURCE in stage.js', () => {
+  expect(STAGE_SCENE_SOURCE).toContain('0.5 - tubeR')
+  expect(STAGE_SCENE_SOURCE).toContain('createStudioEnvironment(output)')
+  expect(STAGE_SCENE_SOURCE).toContain('PCFSoftShadowMap')
+  expect(STAGE_SCENE_SOURCE).toContain('FogExp2')
+  expect(CINEMA_KIT_SOURCE).toContain('PMREMGenerator')
+  expect(CINEMA_KIT_SOURCE).toContain('createStudioEnvironment')
+  expect(CINEMA_KIT_SOURCE).toContain('createCinemaKit')
+  expect(CINEMA_KIT_SOURCE).toContain('fitPortrait')
+  expect(CINEMA_KIT_SOURCE).toContain('orbitCamera')
+  expect(CINEMA_KIT_SOURCE).toContain('canvasTexture')
+
+  const project = VideoStudioProjectSchema.parse({
+    id: 'cinema-kit-stage-fixture',
+    title: 'Cinema Kit Stage',
+    prompt: '',
+    aspectRatio: '16:9',
+    durationSeconds: 5,
+    workflowStage: 'production',
+    createdAt: 0,
+    updatedAt: 0
+  })
+  const composed = buildMotion3dComposition(project, [
+    {
+      heading: 'Heading',
+      narration: 'Narration',
+      motion,
+      durationSeconds: 5,
+      audioSeconds: 4
+    }
+  ])
+  expect(composed.stageJs).toContain('function createStudioEnvironment(renderer)')
+  expect(composed.stageJs).toContain('function createCinemaKit()')
+  expect(composed.stageJs).toContain('0.5 - tubeR')
+
+  const loadCinemaKit = new Function(
+    'THREE',
+    `${CINEMA_KIT_SOURCE}; return { createStudioEnvironment, createCinemaKit }`
+  ) as (three: unknown) => {
+    createStudioEnvironment: (renderer: unknown) => unknown
+    createCinemaKit: () => Record<string, unknown>
+  }
+  const missingPmrem = loadCinemaKit({})
+  expect(missingPmrem.createStudioEnvironment({})).toBeNull()
+  const throwingPmrem = loadCinemaKit({
+    PMREMGenerator: class {
+      constructor() {
+        throw new Error('headless stub')
+      }
+    }
+  })
+  expect(throwingPmrem.createStudioEnvironment({})).toBeNull()
+  const kit = missingPmrem.createCinemaKit()
+  expect(Object.isFrozen(kit)).toBe(true)
+  expect(Object.keys(kit)).toEqual([
+    'clamp',
+    'lerp',
+    'fract',
+    'smooth',
+    'easeInOut',
+    'rand',
+    'mat',
+    'emitter',
+    'roundedBlock',
+    'tube',
+    'extrude',
+    'lathe',
+    'coin',
+    'ring',
+    'canvasTexture',
+    'particles',
+    'groundObject',
+    'fitPortrait',
+    'orbitCamera'
+  ])
 })

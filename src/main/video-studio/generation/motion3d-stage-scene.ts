@@ -29,10 +29,11 @@ function setupRenderer() {
   output.setSize(canvas.width, canvas.height, false)
   output.setClearColor(0, 0)
   output.toneMapping = THREE.ACESFilmicToneMapping
-  output.toneMappingExposure = 1.15
+  output.toneMappingExposure = 1.2
   output.shadowMap.enabled = true
-  output.shadowMap.type = THREE.PCFShadowMap
+  output.shadowMap.type = THREE.PCFSoftShadowMap
   output.localClippingEnabled = true
+  scene.environment = createStudioEnvironment(output)
   keyLight = new THREE.DirectionalLight()
   keyLight.castShadow = true
   keyLight.shadow.mapSize.set(1024, 1024)
@@ -55,6 +56,7 @@ function setWorld(world) {
   const preset = merged.lightingPreset ? lightingPresets[merged.lightingPreset] : undefined
   const bg = merged.background ?? preset?.background
   scene.background = bg ? new THREE.Color(bg) : null
+  scene.fog = bg ? new THREE.FogExp2(bg, 0.018) : null
   const floor = world?.ground ?? (defaultWorld?.ground ?? (preset ? { color: preset.groundColor, height: 0 } : undefined))
   if (floor) {
     if (!ground) {
@@ -126,7 +128,11 @@ function geometryFor(component) {
       return new THREE.CapsuleGeometry(capR, length, 6, 16).scale(x, y / (length + 1), z)
     }
     case 'cone': return new THREE.ConeGeometry(0.5, y, 24).scale(x, 1, z)
-    case 'torus': return new THREE.TorusGeometry(0.5, tubeRatio ?? 0.16, 14, 28).scale(x, y, z)
+    case 'torus': {
+      const tubeR = 0.5 * (tubeRatio ?? 0.16)
+      const majorR = Math.max(0.05, 0.5 - tubeR)
+      return new THREE.TorusGeometry(majorR, tubeR, 16, 36).scale(x, y, z)
+    }
     case 'roundedBox': return roundedBoxGeometry(x, y, z, radius)
     case 'lathe': {
       const pts = profile.map(([pr, py]) => new THREE.Vector2(pr * 0.5, py))
