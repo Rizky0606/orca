@@ -104,9 +104,28 @@ describe('procedural motion assets', () => {
         [sheet]
       )
     ).toThrow(/bend.*sheet/i)
+    const snapped = GeneratedSceneMotionSchema.parse({
+      ...motion,
+      beats: [{ at: 0.9, action: 'The sheet curls here.' }]
+    })
+    expect(snapped.beats[0]?.at).toBe(0.8)
     expect(() =>
       validateGeneratedSceneMotion(
-        { ...motion, beats: [{ at: 0.9, action: 'The sheet curls here.' }] },
+        {
+          ...motion,
+          tracks: [
+            {
+              target: 'camera',
+              property: 'position',
+              axis: 'x',
+              keyframes: [
+                { at: 0, value: 0 },
+                { at: 1, value: 2 }
+              ]
+            }
+          ],
+          beats: [{ at: 0.4, action: 'The camera pans without moving the sheet.' }]
+        },
         [sheet]
       )
     ).toThrow(/beat/i)

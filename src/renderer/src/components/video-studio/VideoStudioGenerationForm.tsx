@@ -1,5 +1,8 @@
 import { Sparkles } from 'lucide-react'
+import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
 import { useTranslate } from '@/i18n/use-translate'
 import type { VideoStudioGeneration } from '../../../../shared/video-studio/video-studio-generation-contract'
 import type { VideoStudioCompositionState } from '../../../../shared/video-studio/video-studio-rpc-contract'
@@ -7,6 +10,7 @@ import type { VideoStudioCompositionState } from '../../../../shared/video-studi
 export function VideoStudioGenerationForm({
   models,
   bots,
+  vision,
   disabled,
   onGenerate
 }: {
@@ -19,6 +23,8 @@ export function VideoStudioGenerationForm({
   onGenerate: (generation: VideoStudioGeneration) => void
 }) {
   const t = useTranslate()
+  const visionQaId = useId()
+  const [visionQaEnabled, setVisionQaEnabled] = useState(true)
   const botId = bots?.[0]?.id
   const modelId = botId ? undefined : models[0]
   const missingProducer = bots !== undefined && bots.length === 0 && models.length === 0
@@ -33,13 +39,34 @@ export function VideoStudioGenerationForm({
         onClick={() =>
           onGenerate({
             ...(botId ? { botId } : modelId ? { modelId } : {}),
-            idea: { mode: 'auto' }
+            idea: { mode: 'auto' },
+            ...(vision && visionQaEnabled ? { visionConsent: vision.identity } : {})
           })
         }
       >
         <Sparkles aria-hidden="true" className="size-4" />
         {t('videoStudio.autoGenerateVideo', 'Auto Generate Video')}
       </Button>
+      {vision ? (
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id={visionQaId}
+            checked={visionQaEnabled}
+            disabled={!canGenerate}
+            onCheckedChange={(checked) => setVisionQaEnabled(checked === true)}
+          />
+          <Label htmlFor={visionQaId} variant="settings" className="font-normal">
+            {t(
+              'videoStudio.visionQaSelfReview',
+              'Visual QA self-review ({{modelId}} · {{provider}})',
+              {
+                modelId: vision.modelId,
+                provider: vision.provider
+              }
+            )}
+          </Label>
+        </div>
+      ) : null}
       {missingProducer ? (
         <p className="text-xs text-muted-foreground">
           {t(

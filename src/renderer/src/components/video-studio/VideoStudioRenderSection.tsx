@@ -7,9 +7,11 @@ import {
   Sparkles,
   Square
 } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useTranslate } from '@/i18n/use-translate'
 import type { VideoStudioGeneration } from '../../../../shared/video-studio/video-studio-generation-contract'
@@ -44,7 +46,9 @@ export function VideoStudioRenderSection({
   onAutoGenerate?: (generation: VideoStudioGeneration) => void
 }) {
   const t = useTranslate()
+  const visionQaId = useId()
   const [logsToggle, setLogsToggle] = useState<boolean | null>(null)
+  const [visionQaEnabled, setVisionQaEnabled] = useState(true)
 
   const job = production.job
   const isRunning =
@@ -62,6 +66,7 @@ export function VideoStudioRenderSection({
     Boolean(production.composition?.generationStages?.length)
   const bots = production.composition?.producerBots
   const models = production.composition?.generationModels
+  const vision = production.composition?.creativeVision
   const botId = bots?.[0]?.id
   const modelId = botId ? undefined : models?.[0]
   const missingProducer =
@@ -73,6 +78,7 @@ export function VideoStudioRenderSection({
     const generation: VideoStudioGeneration = {
       ...(botId ? { botId } : modelId ? { modelId } : {}),
       idea: { mode: 'auto' },
+      ...(vision && visionQaEnabled ? { visionConsent: vision.identity } : {}),
       ...(restart ? { resumeFromStage: 'generate_research' as const } : {})
     }
     if (onAutoGenerate) {
@@ -121,6 +127,27 @@ export function VideoStudioRenderSection({
           </>
         )}
       </div>
+
+      {vision && !isRunning ? (
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id={visionQaId}
+            checked={visionQaEnabled}
+            disabled={disableGenerate}
+            onCheckedChange={(checked) => setVisionQaEnabled(checked === true)}
+          />
+          <Label htmlFor={visionQaId} variant="settings" className="font-normal">
+            {t(
+              'videoStudio.visionQaSelfReview',
+              'Visual QA self-review ({{modelId}} · {{provider}})',
+              {
+                modelId: vision.modelId,
+                provider: vision.provider
+              }
+            )}
+          </Label>
+        </div>
+      ) : null}
 
       {missingProducer ? (
         <p className="text-xs text-muted-foreground">

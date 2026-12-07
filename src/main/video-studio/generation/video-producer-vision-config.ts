@@ -2,10 +2,26 @@ import { readRepairApiKey, RepairModelSchema } from '../repair/video-studio-repa
 import { normalizeChatCompletionsEndpoint, resolveDefaultChatProvider } from './motion3d-plan'
 import { creativeVisionIdentity } from './video-producer-vision-identity'
 
+const DEFAULT_GEMINI_VISION_MODEL = 'gemini-2.5-flash'
+const DEFAULT_GEMINI_VISION_ENDPOINT =
+  'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
+const DEFAULT_GEMINI_VISION_KEY_ENV = 'GEMINI_API_KEY'
+
 export function configuredProducerVisionModel() {
   const id = process.env.ORCA_VIDEO_STUDIO_VISION_MODEL?.trim()
   if (!id) {
-    return undefined
+    if (!readRepairApiKey(DEFAULT_GEMINI_VISION_KEY_ENV)) {
+      return undefined
+    }
+    const parsed = RepairModelSchema.safeParse({
+      id: DEFAULT_GEMINI_VISION_MODEL,
+      endpoint: DEFAULT_GEMINI_VISION_ENDPOINT,
+      apiKeyEnv: DEFAULT_GEMINI_VISION_KEY_ENV,
+      inputUsdPerMillion: 0,
+      outputUsdPerMillion: 0,
+      tokenLimitParameter: 'max_completion_tokens'
+    })
+    return parsed.success ? parsed.data : undefined
   }
   const chatProvider = resolveDefaultChatProvider()
   const apiKeyEnv = process.env.ORCA_VIDEO_STUDIO_VISION_KEY_ENV?.trim() || chatProvider.apiKeyEnv

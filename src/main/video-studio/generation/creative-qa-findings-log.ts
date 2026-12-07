@@ -8,7 +8,8 @@ export const CreativeQaRubricSchema = z.strictObject({
   actionLegibility: RubricScore,
   subjectClarity: RubricScore,
   subtitleContrast: RubricScore,
-  beatAlignment: RubricScore
+  beatAlignment: RubricScore,
+  depthAndFraming: RubricScore.optional()
 })
 
 export type CreativeQaRubric = z.infer<typeof CreativeQaRubricSchema>
@@ -28,7 +29,8 @@ export function computeQaOverallScore(rubric: CreativeQaRubric): number {
     rubric.actionLegibility,
     rubric.subjectClarity,
     rubric.subtitleContrast,
-    rubric.beatAlignment
+    rubric.beatAlignment,
+    ...(rubric.depthAndFraming !== undefined ? [rubric.depthAndFraming] : [])
   ]
   return Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 100) / 100
 }
@@ -69,6 +71,10 @@ const RECURRING_QA_PATTERNS: readonly { pattern: RegExp; rule: string }[] = [
   {
     pattern: /beat|timing|early|late|desync|terlambat/i,
     rule: 'Align the peak physical action directly with the spoken cue timestamp and leave a readable settled pose after.'
+  },
+  {
+    pattern: /float|disconnect|apart|flat 2d|side[- ]?view|sunk|terpisah|melayang|datar/i,
+    rule: 'Connect all sub-parts cleanly via parent-child Groups, rest objects on y=0 with kit.fitPortrait, and use 3/4 perspective orbitCamera framing.'
   }
 ]
 

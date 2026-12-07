@@ -260,6 +260,15 @@ it('scores QA rubric, logs findings to qa-findings.jsonl, and summarizes recurri
     beatAlignment: 8
   })
   expect(score).toBe(8)
+  expect(
+    computeQaOverallScore({
+      actionLegibility: 8,
+      subjectClarity: 9,
+      subtitleContrast: 7,
+      beatAlignment: 8,
+      depthAndFraming: 6
+    })
+  ).toBe(7.6)
 
   await appendQaFindingsLog(dir, {
     timestamp: new Date().toISOString(),
@@ -273,7 +282,12 @@ it('scores QA rubric, logs findings to qa-findings.jsonl, and summarizes recurri
         atSeconds: 1.2,
         message: 'Primary object drifts out of frame on the right.'
       },
-      { sceneId: 'scene-2', atSeconds: 3.1, message: 'Low subtitle contrast over bright floor.' }
+      { sceneId: 'scene-2', atSeconds: 3.1, message: 'Low subtitle contrast over bright floor.' },
+      {
+        sceneId: 'scene-3',
+        atSeconds: 4.5,
+        message: 'Wheel spokes look disconnected and floating in a flat 2D side-view.'
+      }
     ]
   })
   await appendQaFindingsLog(dir, {
@@ -283,13 +297,15 @@ it('scores QA rubric, logs findings to qa-findings.jsonl, and summarizes recurri
     status: 'revision',
     qaScore: 6.8,
     findings: [
-      { sceneId: 'scene-1', atSeconds: 1.4, message: 'Object is still clipped out of frame.' }
+      { sceneId: 'scene-1', atSeconds: 1.4, message: 'Object is still clipped out of frame.' },
+      { sceneId: 'scene-3', atSeconds: 4.7, message: 'Parts are still sunk below the floor.' }
     ]
   })
 
   const rules = await summarizeRecurringQaRules(dir, 2)
-  expect(rules).toHaveLength(1)
-  expect(rules[0]).toContain('frustum')
+  expect(rules).toHaveLength(2)
+  expect(rules.some((rule) => rule.includes('frustum'))).toBe(true)
+  expect(rules.some((rule) => rule.includes('kit.fitPortrait'))).toBe(true)
 })
 
 it('validates editorial X-ray edges, grid, flowStreams, callouts, and dataCards and compiles editorial overlay', () => {

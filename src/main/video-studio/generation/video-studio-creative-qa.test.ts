@@ -10,6 +10,10 @@ import {
   type CreativeReviewResult,
   type CreativeReviewScene
 } from './video-studio-creative-qa'
+import {
+  configuredProducerVisionModel,
+  describeProducerVision
+} from './video-producer-vision-config'
 import { creativeVisionIdentity } from './video-producer-vision-identity'
 
 const model: RepairModel = {
@@ -209,4 +213,68 @@ it('does not upload after cancellation interrupts sampling', async () => {
   })
   await expect(review({ signal: controller.signal })).rejects.toHaveProperty('name', 'AbortError')
   expect(fetch).not.toHaveBeenCalled()
+})
+
+it('accepts optional depthAndFraming rubric score and averages all five dimensions', async () => {
+  const rubric = {
+    actionLegibility: 9,
+    subjectClarity: 8,
+    subtitleContrast: 9,
+    beatAlignment: 8,
+    depthAndFraming: 6
+  }
+  response = () => provider({ status: 'passed', findings: [], evidence, rubric })
+  expect(await review()).toEqual({ status: 'passed', findings: [], rubric, qaScore: 8 })
+  const [, init] = fetch.mock.calls[0]!
+  expect(String(init?.body)).toContain('depthAndFraming')
+})
+
+it('auto-detects Gemini vision model via GEMINI_API_KEY when ORCA_VIDEO_STUDIO_VISION_MODEL is unset', () => {
+  const keys = [
+    'ORCA_VIDEO_STUDIO_VISION_MODEL',
+    'ORCA_VIDEO_STUDIO_VISION_ENDPOINT',
+    'ORCA_VIDEO_STUDIO_VISION_KEY_ENV',
+    'GEMINI_API_KEY'
+  ] as const
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]))
+  try {
+    for (const key of keys) {
+      delete process.env[key]
+    }
+    expect(configuredProducerVisionModel()).toBeUndefined()
+    expect(describeProducerVision()).toBeUndefined()
+
+    process.env.GEMINI_API_KEY = 'test-gemini-key'
+    const auto = configuredProducerVisionModel()
+    expect(auto).toEqual({
+      id: 'gemini-2.5-flash',
+      endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+      apiKeyEnv: 'GEMINI_API_KEY',
+      inputUsdPerMillion: 0,
+      outputUsdPerMillion: 0,
+      tokenLimitParameter: 'max_completion_tokens'
+    })
+    expect(describeProducerVision()).toEqual({
+      identity: creativeVisionIdentity(auto!),
+      provider: 'generativelanguage.googleapis.com',
+      modelId: 'gemini-2.5-flash'
+    })
+
+    process.env.ORCA_VIDEO_STUDIO_VISION_MODEL = 'custom-vision-model'
+    process.env.ORCA_VIDEO_STUDIO_VISION_ENDPOINT = 'https://vision.example.test/v1'
+    process.env.ORCA_VIDEO_STUDIO_VISION_KEY_ENV = 'GEMINI_API_KEY'
+    expect(configuredProducerVisionModel()).toMatchObject({
+      id: 'custom-vision-model',
+      endpoint: 'https://vision.example.test/v1/chat/completions',
+      apiKeyEnv: 'GEMINI_API_KEY'
+    })
+  } finally {
+    for (const key of keys) {
+      if (saved[key] === undefined) {
+        delete process.env[key]
+      } else {
+        process.env[key] = saved[key]
+      }
+    }
+  }
 })

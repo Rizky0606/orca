@@ -16,7 +16,8 @@ const VideoStudioProducerQaRubricSchema = z.object({
   actionLegibility: z.number().min(0).max(10),
   subjectClarity: z.number().min(0).max(10),
   subtitleContrast: z.number().min(0).max(10),
-  beatAlignment: z.number().min(0).max(10)
+  beatAlignment: z.number().min(0).max(10),
+  depthAndFraming: z.number().min(0).max(10).optional()
 })
 
 const VideoStudioProducerReviewSchema = z.object({
