@@ -1,9 +1,7 @@
 import * as z from 'zod'
 
-const idSlug = z
-  .string()
-  .max(64)
-  .regex(/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/)
+const SLUG_RE = /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/
+const idSlug = z.string().max(64).regex(SLUG_RE)
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i)
 const unitFraction = z.number().min(0).max(1)
 const coord = z.number().min(-50).max(50)
@@ -42,13 +40,16 @@ let autoEditorialSeq = 0
 
 function sanitizeSlug(raw: unknown, prefix: string): string {
   if (typeof raw === 'string') {
-    const slug = raw
-      .trim()
+    const trimmed = raw.trim()
+    if (trimmed.length <= 64 && SLUG_RE.test(trimmed)) {
+      return trimmed
+    }
+    const slug = trimmed
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 64)
-    if (/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/.test(slug)) {
+    if (SLUG_RE.test(slug)) {
       return slug
     }
   }
@@ -90,31 +91,12 @@ function copyDefinedKeys(
   }
 }
 
-const FLOW_OPT_KEYS = [
-  'speed',
-  'radius',
-  'spread',
-  'secondaryColor',
-  'opacity',
-  'shape',
-  'startAt',
-  'endAt'
-]
+const FLOW_OPT_KEYS = 'speed radius spread secondaryColor opacity shape startAt endAt'.split(' ')
 const CALLOUT_OPT_KEYS = ['tone', 'startAt', 'endAt']
-const CARD_OPT_KEYS = [
-  'animateFrom',
-  'animateTo',
-  'animateDecimals',
-  'prefix',
-  'unit',
-  'tone',
-  'dots',
-  'footerLeft',
-  'badge',
-  'badgeTone',
-  'startAt',
-  'endAt'
-]
+const CARD_OPT_KEYS =
+  'animateFrom animateTo animateDecimals prefix unit tone dots footerLeft badge badgeTone startAt endAt'.split(
+    ' '
+  )
 
 function normalizeFlowStreamInput(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -134,6 +116,18 @@ function normalizeFlowStreamInput(raw: unknown): unknown {
   return out
 }
 
+function buildAnchorKey(
+  rawKey: unknown,
+  source: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  if (typeof rawKey !== 'string' || !rawKey.trim()) {
+    return undefined
+  }
+  const next: Record<string, unknown> = { anchorKey: sanitizeSlug(rawKey, 'anchor') }
+  copyDefinedKeys(source, next, ['offset'])
+  return next
+}
+
 function normalizeCalloutInput(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return raw
@@ -142,9 +136,19 @@ function normalizeCalloutInput(raw: unknown): unknown {
   let anchor = src.anchor
   if (Array.isArray(anchor) && anchor.length === 3) {
     anchor = { position: anchor }
+  } else if (typeof anchor === 'string' && anchor.trim()) {
+    anchor = { anchorKey: sanitizeSlug(anchor, 'anchor') }
+  } else if (anchor === undefined) {
+    anchor = buildAnchorKey(src.anchorKey ?? src.part, src)
   } else if (anchor && typeof anchor === 'object' && !Array.isArray(anchor)) {
     const a = anchor as Record<string, unknown>
-    if (a.instanceId === undefined && typeof a.assetId === 'string') {
+    const keyed = buildAnchorKey(
+      a.anchorKey ?? (a.instanceId === undefined ? a.part : undefined),
+      a
+    )
+    if (keyed) {
+      anchor = keyed
+    } else if (a.instanceId === undefined && typeof a.assetId === 'string') {
       const next: Record<string, unknown> = { instanceId: a.assetId }
       copyDefinedKeys(a, next, ['componentId', 'offset'])
       anchor = next
@@ -223,6 +227,10 @@ export const CalloutAnchorSchema = z.union([
   z.strictObject({
     instanceId: idSlug,
     componentId: idSlug.optional(),
+    offset: vec3.optional()
+  }),
+  z.strictObject({
+    anchorKey: idSlug,
     offset: vec3.optional()
   })
 ])
