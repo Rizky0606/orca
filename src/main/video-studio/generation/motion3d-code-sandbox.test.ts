@@ -10,7 +10,9 @@ describe('motion3d-code-sandbox', () => {
     const assetBody = `
       const root = new THREE.Group();
       const wheel = kit.ring(0.45, 0.06, kit.mat('#1e293b', { preset: 'rubber' }));
-      wheel.position.set(0, 0.45, 0);
+      const halfWidth = (1.2 + 0.8) / 2 / 1;
+      const patternOk = /^bike_[a-z]{1,3}$/.test('bike_ab');
+      wheel.position.set(patternOk ? halfWidth * 0 : 0, 0.45, 0);
       root.add(wheel);
       return { root, parts: { wheel } };
     `
@@ -97,6 +99,30 @@ describe('motion3d-code-sandbox', () => {
       'brace breakout attempt',
       'return { root: new THREE.Group(), parts: {} }; } function escaped() {'
     ],
+    [
+      'regex literal with // inside character class',
+      'const r = /[//]/; window.fetch("/x");\nreturn { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'regex literal with /* inside character class',
+      'const r = /[/*]/; window.fetch("/x"); /* */ return { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'regex literal containing single quote',
+      'const r = /\'/; window.fetch("/x"); /* \' */ return { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'unicode escape constructor property literal',
+      "const fn = ({})['\\u0063onstructor']; return { root: new THREE.Group(), parts: {} };"
+    ],
+    [
+      'hex escape constructor property literal',
+      "const fn = ({})['\\x63onstructor']; return { root: new THREE.Group(), parts: {} };"
+    ],
+    [
+      'hex escape external https url',
+      "const u = 'https:\\x2f\\x2fevil.example'; return { root: new THREE.Group(), parts: {} };"
+    ],
     ['syntax error', 'const root = new THREE.Group(; return { root, parts: {} };'],
     ['missing return', 'const root = new THREE.Group();']
   ])('rejects %s', (_label, body) => {
@@ -126,6 +152,13 @@ describe('motion3d-code-sandbox', () => {
     expect(assetMod).toContain('export function createAsset(THREE, kit)')
     expect(assetMod).toContain("'use strict'")
     expect(assetMod).toContain('const window = undefined;')
+
+    const sanitizedAssetMod = emitSandboxedAssetModule(
+      'foo\u2028bar\u2029baz',
+      'return { root: new THREE.Group(), parts: {} };'
+    )
+    expect(sanitizedAssetMod).toContain('// Sandboxed Three.js asset: foo_bar_baz')
+    expect(sanitizedAssetMod).not.toMatch(/[\u2028\u2029]/)
 
     const sceneMod = emitSandboxedSceneModule(
       0,

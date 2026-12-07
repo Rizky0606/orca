@@ -6,60 +6,69 @@ export type SandboxValidationResult =
   | { ok: true; normalizedBody: string }
   | { ok: false; violations: string[] }
 
-const MAX_BODY_BYTES: Record<SandboxCodeKind, number> = {
-  asset: 24 * 1024,
-  scene: 32 * 1024
-}
-
 const FORBIDDEN_IDENTIFIERS = new Set(
-  [
-    'import export await eval Function AsyncFunction GeneratorFunction with debugger',
-    'arguments callee caller window document globalThis self parent top frames',
-    'fetch XMLHttpRequest WebSocket EventSource navigator location history',
-    'localStorage sessionStorage indexedDB caches cookie Worker SharedWorker',
-    'ServiceWorker importScripts process require module exports Deno Bun',
-    'constructor __proto__ prototype Reflect Proxy setTimeout setInterval',
-    'requestAnimationFrame cancelAnimationFrame queueMicrotask Date performance'
-  ]
-    .join(' ')
-    .split(' ')
+  'import export await eval Function AsyncFunction GeneratorFunction with debugger arguments callee caller window document globalThis self parent top frames fetch XMLHttpRequest WebSocket EventSource navigator location history localStorage sessionStorage indexedDB caches cookie Worker SharedWorker ServiceWorker importScripts process require module exports Deno Bun constructor __proto__ prototype Reflect Proxy setTimeout setInterval requestAnimationFrame cancelAnimationFrame queueMicrotask Date performance'.split(
+    ' '
+  )
 )
 
-const FORBIDDEN_MEMBER_PATTERNS: readonly { pattern: RegExp; message: string }[] = [
-  {
-    pattern: /\bMath\s*\.\s*random\b/,
-    message: 'Forbidden non-deterministic Math.random — use kit.rand(seed) instead.'
-  },
-  {
-    pattern: /\bObject\s*\.\s*(?:getPrototypeOf|setPrototypeOf|defineProperty|defineProperties)\b/,
-    message: 'Forbidden prototype/property descriptor manipulation.'
-  },
-  {
-    pattern: /\bsendBeacon\b/,
-    message: 'Forbidden network API sendBeacon.'
-  }
+const FORBIDDEN_MEMBER_PATTERNS: readonly [RegExp, string][] = [
+  [
+    /\bMath\s*\.\s*random\b/,
+    'Forbidden non-deterministic Math.random — use kit.rand(seed) instead.'
+  ],
+  [
+    /\bObject\s*\.\s*(?:getPrototypeOf|setPrototypeOf|defineProperty|defineProperties)\b/,
+    'Forbidden prototype/property descriptor manipulation.'
+  ],
+  [/\bsendBeacon\b/, 'Forbidden network API sendBeacon.']
 ]
 
 const FORBIDDEN_URL_SCHEME = /(?:https?|wss?|file):\/\/|\b(?:data|javascript):/i
 const FORBIDDEN_PROPERTY_LITERALS = new Set(['__proto__', 'constructor', 'prototype'])
+const REGEX_PREFIX_KEYWORDS = new Set(
+  'return throw case delete void typeof in instanceof new else do await yield of'.split(' ')
+)
+const CONTROL_HEADER_KEYWORDS = new Set(['if', 'while', 'for', 'with'])
 
-const SHADOWED_GLOBALS = [
-  'window document globalThis self parent top frames fetch XMLHttpRequest',
-  'WebSocket EventSource navigator location history localStorage sessionStorage',
-  'indexedDB caches Worker SharedWorker ServiceWorker importScripts process',
-  'require module exports Deno Bun setTimeout setInterval requestAnimationFrame',
-  'cancelAnimationFrame queueMicrotask Function AsyncFunction GeneratorFunction',
-  'Reflect Proxy Date performance'
-]
-  .join(' ')
-  .split(' ')
+const SHADOW_HEADER =
+  'window document globalThis self parent top frames fetch XMLHttpRequest WebSocket EventSource navigator location history localStorage sessionStorage indexedDB caches Worker SharedWorker ServiceWorker importScripts process require module exports Deno Bun setTimeout setInterval requestAnimationFrame cancelAnimationFrame queueMicrotask Function AsyncFunction GeneratorFunction Reflect Proxy Date performance'
+    .split(' ')
+    .map((name) => `  const ${name} = undefined;`)
+    .join('\n')
 
-const SHADOW_HEADER = SHADOWED_GLOBALS.map((name) => `  const ${name} = undefined;`).join('\n')
+const ESCAPED_CHARS = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v' } as const
 
-function stripFences(raw: string): string {
-  const trimmed = raw.trim()
-  const match = trimmed.match(/^```(?:js|javascript|mjs)?\s*\r?\n([\s\S]*?)\r?\n```$/i)
-  return (match ? match[1] : trimmed).trim()
+const SKIP_RE = /(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))+/y
+const SINGLE_STR_RE = /'((?:\\[\s\S]|[^'\\])*)(?:'|$)/y
+const DOUBLE_STR_RE = /"((?:\\[\s\S]|[^"\\])*)(?:"|$)/y
+const REGEX_RE = /\/((?:\\.|\[(?:\\.|[^\]\n\r])*\]|[^/\\\n\r[])*)\/[A-Za-z]*/y
+const TEMPLATE_CHUNK_RE = /((?:\\[\s\S]?|\$(?!\{)|[^`\\$])*)/y
+const IDENT_RE = /[A-Za-z_$][A-Za-z0-9_$]*/y
+const NUMBER_RE = /(?:\.[0-9]|[0-9])[0-9A-Za-z_.]*/y
+
+function matchAt(re: RegExp, text: string, index: number): RegExpExecArray | null {
+  re.lastIndex = index
+  return re.exec(text)
+}
+
+function decodeJsStringEscapes(raw: string): string {
+  return raw.replace(
+    /\\(?:\r\n|\n|\r|\u2028|\u2029|u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([0-7]{1,3})|([\s\S]))/g,
+    (_m, uBrace?: string, u4?: string, x2?: string, oct?: string, single?: string) => {
+      const hex = uBrace ?? u4 ?? x2
+      if (hex !== undefined) {
+        const cp = Number.parseInt(hex, 16)
+        return cp <= 0x10ffff ? String.fromCodePoint(cp) : ''
+      }
+      if (oct !== undefined) {
+        return String.fromCharCode(Number.parseInt(oct, 8))
+      }
+      return single === undefined
+        ? ''
+        : (ESCAPED_CHARS[single as keyof typeof ESCAPED_CHARS] ?? single)
+    }
+  )
 }
 
 type ScanResult = {
@@ -77,61 +86,55 @@ function scanRange(code: string, startIndex: number, stopAtClosingBrace: boolean
   const len = code.length
   let braceDepth = 0
   let braceUnderflow = false
+  let canStartRegex = true
+  let pendingControlHeader = false
+  const parenIsControl: boolean[] = []
 
   while (i < len) {
     const ch = code[i]!
     const next = code[i + 1]
 
-    if (ch === '/' && next === '/') {
-      i += 2
-      while (i < len && code[i] !== '\n') {
-        i += 1
-      }
+    const skipped = matchAt(SKIP_RE, code, i)
+    if (skipped) {
       codeOut += ' '
+      i += skipped[0].length
       continue
     }
-
-    if (ch === '/' && next === '*') {
-      i += 2
-      while (i < len && !(code[i] === '*' && code[i + 1] === '/')) {
-        i += 1
-      }
-      i += 2
-      codeOut += ' '
-      continue
-    }
-
-    if (ch === "'" || ch === '"') {
-      const quote = ch
-      let literal = ''
-      i += 1
-      while (i < len && code[i] !== quote) {
-        if (code[i] === '\\' && i + 1 < len) {
-          literal += code[i]! + code[i + 1]!
-          i += 2
-        } else {
-          literal += code[i]!
-          i += 1
+    const wasControlHeader = pendingControlHeader
+    pendingControlHeader = false
+    if (ch === '/' && canStartRegex) {
+      const rx = matchAt(REGEX_RE, code, i)
+      if (rx) {
+        const normalized = rx[1]!.replace(/\\\//g, '/')
+        if (FORBIDDEN_URL_SCHEME.test(normalized)) {
+          stringLiterals.push(normalized)
         }
+        i += rx[0].length
+      } else {
+        const nl = code.indexOf('\n', i + 1)
+        i = nl === -1 ? len : nl
       }
-      if (i < len && code[i] === quote) {
-        i += 1
-      }
-      stringLiterals.push(literal)
-      codeOut += ' "" '
+      codeOut += ' /regex/ '
+      canStartRegex = false
       continue
     }
-
+    if (ch === "'" || ch === '"') {
+      const str = matchAt(ch === "'" ? SINGLE_STR_RE : DOUBLE_STR_RE, code, i)!
+      stringLiterals.push(decodeJsStringEscapes(str[1]!))
+      codeOut += ' "" '
+      i += str[0].length
+      canStartRegex = false
+      continue
+    }
     if (ch === '`') {
-      let literal = ''
       i += 1
       while (i < len && code[i] !== '`') {
-        if (code[i] === '\\' && i + 1 < len) {
-          literal += code[i]! + code[i + 1]!
-          i += 2
-        } else if (code[i] === '$' && code[i + 1] === '{') {
-          stringLiterals.push(literal)
-          literal = ''
+        const chunk = matchAt(TEMPLATE_CHUNK_RE, code, i)!
+        if (chunk[0].length > 0) {
+          stringLiterals.push(decodeJsStringEscapes(chunk[0]))
+          i += chunk[0].length
+        }
+        if (code[i] === '$' && code[i + 1] === '{') {
           const inner = scanRange(code, i + 2, true)
           stringLiterals.push(...inner.stringLiterals)
           if (inner.braceUnderflow) {
@@ -139,37 +142,56 @@ function scanRange(code: string, startIndex: number, stopAtClosingBrace: boolean
           }
           codeOut += ` (${inner.codeOut}) `
           i = inner.nextIndex
-        } else {
-          literal += code[i]!
+        } else if (chunk[0].length === 0) {
           i += 1
         }
       }
-      if (i < len && code[i] === '`') {
+      if (code[i] === '`') {
         i += 1
       }
-      stringLiterals.push(literal)
       codeOut += ' "" '
+      canStartRegex = false
       continue
     }
-
-    if (ch === '{') {
+    const ident = matchAt(IDENT_RE, code, i)
+    if (ident) {
+      const isMember = codeOut.trimEnd().endsWith('.')
+      codeOut += ident[0]
+      i += ident[0].length
+      pendingControlHeader = !isMember && CONTROL_HEADER_KEYWORDS.has(ident[0])
+      canStartRegex = !isMember && REGEX_PREFIX_KEYWORDS.has(ident[0])
+      continue
+    }
+    const num = matchAt(NUMBER_RE, code, i)
+    if (num) {
+      codeOut += num[0]
+      i += num[0].length
+      canStartRegex = false
+      continue
+    }
+    canStartRegex = true
+    if (ch === '(') {
+      parenIsControl.push(wasControlHeader)
+    } else if (ch === ')') {
+      canStartRegex = parenIsControl.pop() ?? false
+    } else if (ch === ']') {
+      canStartRegex = false
+    } else if (ch === '{') {
       braceDepth += 1
     } else if (ch === '}') {
       if (stopAtClosingBrace && braceDepth === 0) {
-        return {
-          codeOut,
-          stringLiterals,
-          nextIndex: i + 1,
-          braceUnderflow,
-          braceBalance: braceDepth
-        }
+        return { codeOut, stringLiterals, nextIndex: i + 1, braceUnderflow, braceBalance: 0 }
       }
       braceDepth -= 1
       if (braceDepth < 0) {
         braceUnderflow = true
       }
+    } else if ((ch === '+' || ch === '-') && next === ch) {
+      codeOut += ch + ch
+      i += 2
+      canStartRegex = false
+      continue
     }
-
     codeOut += ch
     i += 1
   }
@@ -181,68 +203,53 @@ export function validateMotion3dCodeBody(
   body: string,
   kind: SandboxCodeKind
 ): SandboxValidationResult {
-  const normalizedBody = stripFences(body)
+  const trimmed = body.trim()
+  const fenceMatch = trimmed.match(/^```(?:js|javascript|mjs)?\s*\r?\n([\s\S]*?)\r?\n```$/i)
+  const normalizedBody = (fenceMatch ? fenceMatch[1] : trimmed).trim()
   const violations: string[] = []
-
   if (!normalizedBody) {
     return { ok: false, violations: ['Code body must not be empty.'] }
   }
 
-  const maxBytes = MAX_BODY_BYTES[kind]
+  const maxBytes = kind === 'asset' ? 24 * 1024 : 32 * 1024
   const byteLength = Buffer.byteLength(normalizedBody, 'utf8')
   if (byteLength > maxBytes) {
     violations.push(`Code body exceeds ${maxBytes} bytes (${byteLength} bytes).`)
   }
 
-  const {
-    codeOut: codeWithoutCommentsOrStrings,
-    stringLiterals,
-    braceUnderflow,
-    braceBalance
-  } = scanRange(normalizedBody, 0, false)
-
+  const { codeOut, stringLiterals, braceUnderflow, braceBalance } = scanRange(
+    normalizedBody,
+    0,
+    false
+  )
   if (braceUnderflow || braceBalance !== 0) {
     violations.push('Unbalanced braces or block breakout detected.')
   }
-
-  if (/\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\})/.test(codeWithoutCommentsOrStrings)) {
+  if (/\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\})/.test(codeOut)) {
     violations.push('Unicode escape sequences outside string literals are forbidden.')
   }
 
-  const seenForbiddenIdentifiers = new Set<string>()
-  for (const match of codeWithoutCommentsOrStrings.matchAll(/\b[A-Za-z_$][A-Za-z0-9_$]*\b/g)) {
-    const token = match[0]
-    if (FORBIDDEN_IDENTIFIERS.has(token) && !seenForbiddenIdentifiers.has(token)) {
-      seenForbiddenIdentifiers.add(token)
+  for (const token of new Set(codeOut.match(/\b[A-Za-z_$][A-Za-z0-9_$]*\b/g) ?? [])) {
+    if (FORBIDDEN_IDENTIFIERS.has(token)) {
       violations.push(`Forbidden identifier "${token}".`)
     }
   }
-
-  for (const rule of FORBIDDEN_MEMBER_PATTERNS) {
-    if (rule.pattern.test(codeWithoutCommentsOrStrings)) {
-      violations.push(rule.message)
+  for (const [pattern, message] of FORBIDDEN_MEMBER_PATTERNS) {
+    if (pattern.test(codeOut)) {
+      violations.push(message)
     }
   }
-
-  if (FORBIDDEN_URL_SCHEME.test(codeWithoutCommentsOrStrings)) {
-    violations.push('Forbidden external or script URL scheme in code.')
+  if (
+    FORBIDDEN_URL_SCHEME.test(codeOut) ||
+    stringLiterals.some((lit) => FORBIDDEN_URL_SCHEME.test(lit))
+  ) {
+    violations.push('Forbidden external or script URL scheme.')
   }
-
-  for (const literal of stringLiterals) {
-    if (FORBIDDEN_URL_SCHEME.test(literal)) {
-      violations.push('Forbidden external or script URL scheme in string literal.')
-      break
-    }
+  const badProp = stringLiterals.find((lit) => FORBIDDEN_PROPERTY_LITERALS.has(lit))
+  if (badProp) {
+    violations.push(`Forbidden prototype property literal "${badProp}".`)
   }
-
-  for (const literal of stringLiterals) {
-    if (FORBIDDEN_PROPERTY_LITERALS.has(literal)) {
-      violations.push(`Forbidden prototype property literal "${literal}".`)
-      break
-    }
-  }
-
-  if (!/\breturn\b/.test(codeWithoutCommentsOrStrings)) {
+  if (!/\breturn\b/.test(codeOut)) {
     violations.push(
       kind === 'asset'
         ? 'Asset body must return { root, parts }.'
@@ -250,49 +257,54 @@ export function validateMotion3dCodeBody(
     )
   }
 
+  const scriptParams = kind === 'asset' ? 'THREE, kit' : 'THREE, kit, assets'
   try {
-    new Script(`'use strict';\n(function(THREE, kit, assets) {\n${normalizedBody}\n});`, {
+    new Script(`'use strict';\n(function(${scriptParams}) {\n${normalizedBody}\n});`, {
       filename: `motion3d-${kind}.js`
     })
   } catch (error) {
     violations.push(`Syntax error: ${error instanceof Error ? error.message : String(error)}`)
   }
 
-  if (violations.length > 0) {
-    return { ok: false, violations }
-  }
-
-  return { ok: true, normalizedBody }
+  return violations.length > 0 ? { ok: false, violations } : { ok: true, normalizedBody }
 }
 
-function assertValidBody(body: string, kind: SandboxCodeKind): string {
+function emitModule(
+  headerComment: string,
+  kind: SandboxCodeKind,
+  signature: string,
+  body: string,
+  extraLines: string[] = []
+): string {
   const validation = validateMotion3dCodeBody(body, kind)
   if (!validation.ok) {
     throw new Error(`Invalid ${kind} module body: ${validation.violations.join('; ')}`)
   }
-  return validation.normalizedBody
-}
-
-function indentBody(body: string): string {
-  return body
+  const indented = validation.normalizedBody
     .split(/\r?\n/)
     .map((line) => (line.length > 0 ? `  ${line}` : ''))
     .join('\n')
-}
-
-export function emitSandboxedAssetModule(assetId: string, body: string): string {
-  const normalizedBody = assertValidBody(body, 'asset')
-  const safeId = assetId.replace(/[\r\n*]/g, '_')
   return [
-    `// Sandboxed Three.js asset: ${safeId}`,
+    headerComment,
     "'use strict';",
     '',
-    'export function createAsset(THREE, kit) {',
+    ...extraLines,
+    `${signature} {`,
     SHADOW_HEADER,
-    indentBody(normalizedBody),
+    indented,
     '}',
     ''
   ].join('\n')
+}
+
+export function emitSandboxedAssetModule(assetId: string, body: string): string {
+  const safeId = assetId.replace(/[^A-Za-z0-9_-]/g, '_')
+  return emitModule(
+    `// Sandboxed Three.js asset: ${safeId}`,
+    'asset',
+    'export function createAsset(THREE, kit)',
+    body
+  )
 }
 
 export function emitSandboxedSceneModule(
@@ -300,18 +312,12 @@ export function emitSandboxedSceneModule(
   body: string,
   hudJson: string
 ): string {
-  const normalizedBody = assertValidBody(body, 'scene')
   const normalizedHudJson = JSON.stringify(JSON.parse(hudJson))
-  return [
+  return emitModule(
     `// Sandboxed Three.js scene: ${Math.trunc(sceneIndex)}`,
-    "'use strict';",
-    '',
-    `export const hud = ${normalizedHudJson};`,
-    '',
-    'export function createScene(THREE, kit, assets) {',
-    SHADOW_HEADER,
-    indentBody(normalizedBody),
-    '}',
-    ''
-  ].join('\n')
+    'scene',
+    'export function createScene(THREE, kit, assets)',
+    body,
+    [`export const hud = ${normalizedHudJson};`, '']
+  )
 }
