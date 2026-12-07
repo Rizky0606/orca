@@ -1,4 +1,4 @@
-import { RepairModelSchema } from '../repair/video-studio-repair-provider'
+import { readRepairApiKey, RepairModelSchema } from '../repair/video-studio-repair-provider'
 import { normalizeChatCompletionsEndpoint, resolveDefaultChatProvider } from './motion3d-plan'
 import { creativeVisionIdentity } from './video-producer-vision-identity'
 
@@ -19,7 +19,7 @@ export function configuredProducerVisionModel() {
     inputUsdPerMillion: 0,
     outputUsdPerMillion: 0
   })
-  return parsed.success && process.env[apiKeyEnv]?.trim() ? parsed.data : undefined
+  return parsed.success && Boolean(readRepairApiKey(apiKeyEnv)) ? parsed.data : undefined
 }
 
 export function describeProducerVision() {

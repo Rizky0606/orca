@@ -33,15 +33,36 @@ function isRepairEndpoint(value: string): boolean {
   )
 }
 
+const ENV_VAR_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
+export const DEFAULT_CHAT_API_KEY_ENV = 'ORCA_VIDEO_STUDIO_CHAT_API_KEY'
+
+function isValidHeaderToken(value: string): boolean {
+  return value.length > 0 && value.length <= 8192 && /^[!-~]+$/.test(value)
+}
+
+export function readRepairApiKey(apiKeyEnv?: string): string | undefined {
+  if (!apiKeyEnv) {
+    return undefined
+  }
+  const direct = process.env[apiKeyEnv]?.trim()
+  if (direct && isValidHeaderToken(direct)) {
+    return direct
+  }
+  if (apiKeyEnv === DEFAULT_CHAT_API_KEY_ENV) {
+    // Support literal keys placed directly in ORCA_VIDEO_STUDIO_CHAT_KEY_ENV.
+    const rawKeyEnv = process.env.ORCA_VIDEO_STUDIO_CHAT_KEY_ENV?.trim()
+    if (rawKeyEnv && !ENV_VAR_NAME_PATTERN.test(rawKeyEnv) && isValidHeaderToken(rawKeyEnv)) {
+      return rawKeyEnv
+    }
+  }
+  return undefined
+}
+
 export const RepairModelSchema = z.strictObject({
   id: z.string().trim().min(1).max(256),
   label: z.string().trim().min(1).max(256).optional(),
   endpoint: z.string().max(2048).refine(isRepairEndpoint, 'Expected HTTPS or loopback HTTP'),
-  apiKeyEnv: z
-    .string()
-    .max(128)
-    .regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
-    .optional(),
+  apiKeyEnv: z.string().max(128).regex(ENV_VAR_NAME_PATTERN).optional(),
   ...PricingSchema.shape,
   tokenLimitParameter: z
     .enum(['max_completion_tokens', 'max_tokens'])
@@ -60,7 +81,7 @@ const ProviderResponseSchema = z.object({
   choices: z.array(z.unknown())
 })
 const ProviderChoiceSchema = z.object({
-  finish_reason: z.literal('stop').optional(),
+  finish_reason: z.string().nullable().optional(),
   message: z.object({ content: z.string() })
 })
 
@@ -200,8 +221,8 @@ async function requestModelCompletion(
 
   const headers = new Headers({ accept: 'application/json', 'content-type': 'application/json' })
   if (config.apiKeyEnv) {
-    const key = process.env[config.apiKeyEnv]
-    if (!key || key.length > 8192 || !/^[!-~]+$/.test(key)) {
+    const key = readRepairApiKey(config.apiKeyEnv)
+    if (!key) {
       throw new Error('Repair provider API key is missing or invalid')
     }
     headers.set('authorization', `Bearer ${key}`)

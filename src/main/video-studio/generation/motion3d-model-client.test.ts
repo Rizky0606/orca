@@ -15,6 +15,7 @@ import {
 } from './motion3d-model-client'
 import {
   formatVideoProducerRolePrompt,
+  parseProducerJson,
   requestValidatedProducerJson,
   type VideoProducerRole
 } from './video-producer-planning'
@@ -149,4 +150,44 @@ it('resolves per-role model overrides, retries 429 with Retry-After, and logs LL
     inputTokens: 120,
     outputTokens: 45
   })
+})
+
+it('preserves same-id cross-provider fallback on 5xx and strips reasoning tags from JSON replies', async () => {
+  const schema = z.strictObject({ ok: z.boolean(), note: z.string() })
+  expect(parseProducerJson(schema, '<think>plan</think>\n{"ok":true,"note":"```keep```"}')).toEqual(
+    {
+      ok: true,
+      note: '```keep```'
+    }
+  )
+
+  const endpointsHit: string[] = []
+  const request = createMotion3dModelRequest({
+    defaultModel: baseModel,
+    fallbackModels: [{ ...baseModel, endpoint: 'http://127.0.0.1:9090/v1/chat/completions' }],
+    sleep: async () => {},
+    requestImpl: async (model) => {
+      endpointsHit.push(model.endpoint)
+      if (endpointsHit.length === 1) {
+        throw new RepairProviderHttpError(503)
+      }
+      return {
+        text: '<think>reasoning</think>\n```json\n{"ok":true,"note":"fallback"}\n```',
+        usage: { inputTokens: 10, outputTokens: 5 }
+      }
+    }
+  })
+
+  const result = await requestValidatedProducerJson({
+    role: 'analogy-designer',
+    prompt: 'Return json',
+    schema,
+    signal: new AbortController().signal,
+    request
+  })
+  expect(result).toEqual({ ok: true, note: 'fallback' })
+  expect(endpointsHit).toEqual([
+    'http://127.0.0.1:8080/v1/chat/completions',
+    'http://127.0.0.1:9090/v1/chat/completions'
+  ])
 })

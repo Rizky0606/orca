@@ -1,11 +1,18 @@
-import { RepairModelSchema, type RepairModel } from '../repair/video-studio-repair-provider'
+import {
+  DEFAULT_CHAT_API_KEY_ENV,
+  readRepairApiKey,
+  RepairModelSchema,
+  type RepairModel
+} from '../repair/video-studio-repair-provider'
 
 export const DEFAULT_KRYPTONLAB_CHAT_ENDPOINT = 'https://api.kryptonlab.id/v1/chat/completions'
 export const DEFAULT_ZROUTER_CHAT_ENDPOINT = 'https://api.zrouter.dev/v1/chat/completions'
 const DEFAULT_GEMINI_OPENAI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
 const DEFAULT_GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash'
+const DEFAULT_PRIMARY_MODEL = 'gpt-6-luna'
 const DEFAULT_SECONDARY_MODEL = 'deepseek-v4.1-flash'
+const ENV_VAR_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 export function normalizeChatCompletionsEndpoint(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '')
@@ -31,10 +38,24 @@ export function resolveDefaultChatProvider(): { endpoint: string; apiKeyEnv: str
           ? DEFAULT_KRYPTONLAB_CHAT_ENDPOINT
           : DEFAULT_ZROUTER_CHAT_ENDPOINT)
     )
+    if (explicitKeyEnv) {
+      return {
+        endpoint,
+        apiKeyEnv: ENV_VAR_NAME_PATTERN.test(explicitKeyEnv)
+          ? explicitKeyEnv
+          : DEFAULT_CHAT_API_KEY_ENV
+      }
+    }
+    if (readRepairApiKey(DEFAULT_CHAT_API_KEY_ENV)) {
+      return { endpoint, apiKeyEnv: DEFAULT_CHAT_API_KEY_ENV }
+    }
     const inferredKeyEnv = endpoint.includes('kryptonlab.id')
       ? 'KRYPTONLAB_API_KEY'
       : 'ZROUTER_API_KEY'
-    return { endpoint, apiKeyEnv: explicitKeyEnv || inferredKeyEnv }
+    return { endpoint, apiKeyEnv: inferredKeyEnv }
+  }
+  if (process.env.ORCA_VIDEO_STUDIO_CHAT_API_KEY?.trim()) {
+    return { endpoint: DEFAULT_KRYPTONLAB_CHAT_ENDPOINT, apiKeyEnv: DEFAULT_CHAT_API_KEY_ENV }
   }
   if (process.env.KRYPTONLAB_API_KEY?.trim()) {
     return { endpoint: DEFAULT_KRYPTONLAB_CHAT_ENDPOINT, apiKeyEnv: 'KRYPTONLAB_API_KEY' }
@@ -47,7 +68,7 @@ export function resolveDefaultChatProvider(): { endpoint: string; apiKeyEnv: str
 
 export function motion3dModelIdsFromHost(): string[] {
   const configured = [
-    process.env.ORCA_VIDEO_STUDIO_CHAT_MODEL ?? 'gpt-6-luna',
+    process.env.ORCA_VIDEO_STUDIO_CHAT_MODEL ?? DEFAULT_PRIMARY_MODEL,
     ...(process.env.ORCA_VIDEO_STUDIO_CHAT_MODELS ?? '').split(',')
   ]
   return [
@@ -68,7 +89,7 @@ export function motion3dModelFromHost(modelId?: string): RepairModel {
     inputUsdPerMillion: 0,
     outputUsdPerMillion: 0
   })
-  if (!result.success || !process.env[apiKeyEnv]?.trim()) {
+  if (!result.success || !readRepairApiKey(apiKeyEnv)) {
     throw new Error('video_studio_auto_3d_model_missing')
   }
   return result.data
@@ -114,9 +135,15 @@ export function motion3dFallbackModelsFromHost(primary: RepairModel): RepairMode
     pushModel({ ...primary, id })
   }
 
-  if (primary.apiKeyEnv !== 'ZROUTER_API_KEY' && process.env.ZROUTER_API_KEY?.trim()) {
+  if (
+    primary.apiKeyEnv !== 'ZROUTER_API_KEY' &&
+    !primary.endpoint.includes('api.zrouter.dev') &&
+    process.env.ZROUTER_API_KEY?.trim()
+  ) {
     pushModel({
       ...primary,
+      // Custom router combo names (e.g. Gratisan) do not exist on api.zrouter.dev.
+      id: primary.endpoint.includes('kryptonlab.id') ? primary.id : DEFAULT_PRIMARY_MODEL,
       endpoint: DEFAULT_ZROUTER_CHAT_ENDPOINT,
       apiKeyEnv: 'ZROUTER_API_KEY'
     })

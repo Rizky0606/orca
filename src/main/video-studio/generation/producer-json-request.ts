@@ -35,7 +35,16 @@ export function videoProducerRequest(
 }
 
 function stripJsonFence(text: string): string {
-  return text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1')
+  const withoutThinking = text.replace(/^\s*(?:<think>[\s\S]*?<\/think>\s*)+/i, '').trim()
+  if (withoutThinking.startsWith('{') || withoutThinking.startsWith('[')) {
+    return withoutThinking
+  }
+  const fenced = withoutThinking.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)
+  if (fenced) {
+    return fenced[1]!.trim()
+  }
+  const embeddedFence = withoutThinking.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
+  return (embeddedFence ? embeddedFence[1]! : withoutThinking).trim()
 }
 
 function formatValidationFeedback(error: unknown): string {

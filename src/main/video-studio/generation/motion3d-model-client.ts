@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import * as z from 'zod'
 import { VIDEO_PRODUCTION_ROLES } from '../../bots/bot-template-skills/video-production'
 import {
+  readRepairApiKey,
   RepairModelSchema,
   RepairProviderHttpError,
   requestRepairProposal,
@@ -117,7 +118,7 @@ export function resolveMotion3dRoleModel(
     outputUsdPerMillion: fallback.outputUsdPerMillion,
     tokenLimitParameter: entry.tokenLimitParameter ?? fallback.tokenLimitParameter
   })
-  if (!parsed.success || (apiKeyEnv && !process.env[apiKeyEnv]?.trim())) {
+  if (!parsed.success || (apiKeyEnv && !readRepairApiKey(apiKeyEnv))) {
     throw new Error('video_studio_auto_3d_model_missing')
   }
   return {
@@ -140,7 +141,10 @@ function isRetryableProviderError(error: unknown): { retryable: boolean; retryAf
     const retryable = error.status === 429 || error.status >= 500
     return { retryable, retryAfterMs: error.retryAfterMs }
   }
-  if (error instanceof Error && /timed out/i.test(error.message)) {
+  if (
+    error instanceof Error &&
+    (/timed out/i.test(error.message) || /request failed/i.test(error.message))
+  ) {
     return { retryable: true }
   }
   return { retryable: false }
@@ -202,9 +206,12 @@ export function createMotion3dModelRequest(
 
   return async (role, prompt, signal) => {
     const resolved = resolveMotion3dRoleModel(role, options.defaultModel, options.modelsConfig)
+    const primaryKey = `${resolved.model.endpoint}::${resolved.model.id}`
     const candidates = [
       resolved.model,
-      ...(options.fallbackModels ?? []).filter((candidate) => candidate.id !== resolved.model.id)
+      ...(options.fallbackModels ?? []).filter(
+        (candidate) => `${candidate.endpoint}::${candidate.id}` !== primaryKey
+      )
     ]
     const wrappedPrompt = formatVideoProducerRolePrompt(role, prompt)
     let lastError: unknown
@@ -261,7 +268,10 @@ export function createMotion3dModelRequest(
         const delayMs =
           retryAfterMs ?? Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** (attempt - 1))
         const nextModel = candidates[attempt % candidates.length]!
-        const switchNote = nextModel.id !== activeModel.id ? ` (fallback → ${nextModel.id})` : ''
+        const switchNote =
+          `${nextModel.endpoint}::${nextModel.id}` !== `${activeModel.endpoint}::${activeModel.id}`
+            ? ` (fallback → ${nextModel.id})`
+            : ''
         options.onLog?.(
           `[llm] ${role} ${errMessage} — retrying in ${(delayMs / 1000).toFixed(1)}s${switchNote}…`
         )
