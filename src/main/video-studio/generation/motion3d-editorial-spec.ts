@@ -137,7 +137,7 @@ function normalizeCalloutInput(raw: unknown): unknown {
   if (Array.isArray(anchor) && anchor.length === 3) {
     anchor = { position: anchor }
   } else if (typeof anchor === 'string' && anchor.trim()) {
-    anchor = { anchorKey: sanitizeSlug(anchor, 'anchor') }
+    anchor = buildAnchorKey(anchor, src)
   } else if (anchor === undefined) {
     anchor = buildAnchorKey(src.anchorKey ?? src.part, src)
   } else if (anchor && typeof anchor === 'object' && !Array.isArray(anchor)) {

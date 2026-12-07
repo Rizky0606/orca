@@ -5,6 +5,7 @@ import { emitSandboxedSceneModule } from './motion3d-code-sandbox'
 import { Callout3dSchema, validateCalloutAnchors } from './motion3d-editorial-spec'
 import {
   animateSceneCodeWithFallback,
+  CODE_SCENE_GUIDE,
   GeneratedSceneCodeSchema,
   generatedSceneCodePath,
   reviseSceneCode,
@@ -77,9 +78,13 @@ describe('CalloutAnchorSchema anchorKey normalization', () => {
     const fromStringAnchor = Callout3dSchema.parse({
       id: 'wheel-str',
       label: 'Rear Wheel',
-      anchor: 'rearWheel'
+      anchor: 'rear_wheel',
+      offset: [0, 0.2, 0]
     })
-    expect(fromStringAnchor.anchor).toEqual({ anchorKey: 'rearwheel' })
+    expect(fromStringAnchor.anchor).toEqual({ anchorKey: 'rear_wheel', offset: [0, 0.2, 0] })
+
+    expect(CODE_SCENE_GUIDE).toContain('lowercase ASCII slugs')
+    expect(CODE_SCENE_GUIDE).toContain('NEVER camelCase')
 
     const fromAnchorKey = Callout3dSchema.parse({
       id: 'wheel-obj',
