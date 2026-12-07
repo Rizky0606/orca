@@ -69,11 +69,11 @@ function createCinemaKit() {
                 ? { roughness: 0.3, metalness: 0.05, emissive: opts.emissive ?? color, emissiveIntensity: opts.emissiveIntensity ?? 1.5 }
                 : {}
     return new THREE.MeshStandardMaterial({
+      ...base,
       color,
       roughness: opts.roughness ?? base.roughness ?? 0.48,
       metalness: opts.metalness ?? base.metalness ?? 0.08,
       envMapIntensity: opts.envMapIntensity ?? (preset === 'metal' ? 1.35 : 0.9),
-      ...base,
       ...(opts.emissive !== undefined ? { emissive: opts.emissive } : {}),
       ...(opts.emissiveIntensity !== undefined ? { emissiveIntensity: opts.emissiveIntensity } : {}),
       ...(opts.opacity !== undefined && opts.opacity < 1 ? { transparent: true, opacity: opts.opacity } : {}),
@@ -119,16 +119,17 @@ function createCinemaKit() {
       shapeOrPoints.forEach(([px, py], i) => (i === 0 ? shape.moveTo(px, py) : shape.lineTo(px, py)))
       shape.closePath()
     }
-    const b = typeof bevel === 'number' ? bevel : bevel ? Math.min(depth * 0.15, 0.04) : 0
+    const d = depth ?? 0.2
+    const b = typeof bevel === 'number' ? bevel : bevel ? Math.min(d * 0.15, 0.04) : 0
     const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: depth ?? 0.2,
+      depth: d,
       bevelEnabled: b > 0,
       bevelThickness: b,
       bevelSize: b,
       bevelSegments: 2,
       curveSegments: 14
     })
-    geo.translate(0, 0, -(depth ?? 0.2) / 2)
+    geo.translate(0, 0, -d / 2)
     return shadowMesh(geo, material ?? mat('#cbd5e1'))
   }
 

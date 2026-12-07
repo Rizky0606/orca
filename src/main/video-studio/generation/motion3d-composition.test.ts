@@ -145,9 +145,18 @@ it('normalizes TorusGeometry outer radius, enables PMREM studio IBL, and embeds 
     `${CINEMA_KIT_SOURCE}; return { createStudioEnvironment, createCinemaKit }`
   ) as (three: unknown) => {
     createStudioEnvironment: (renderer: unknown) => unknown
-    createCinemaKit: () => Record<string, unknown>
+    createCinemaKit: () => {
+      mat: (color: string, opts?: Record<string, unknown>) => Record<string, unknown>
+      [key: string]: unknown
+    }
   }
-  const missingPmrem = loadCinemaKit({})
+  const missingPmrem = loadCinemaKit({
+    MeshStandardMaterial: class {
+      constructor(params: Record<string, unknown>) {
+        Object.assign(this, params)
+      }
+    }
+  })
   expect(missingPmrem.createStudioEnvironment({})).toBeNull()
   const throwingPmrem = loadCinemaKit({
     PMREMGenerator: class {
@@ -158,6 +167,11 @@ it('normalizes TorusGeometry outer radius, enables PMREM studio IBL, and embeds 
   })
   expect(throwingPmrem.createStudioEnvironment({})).toBeNull()
   const kit = missingPmrem.createCinemaKit()
+  expect(kit.mat('#ff0000', { preset: 'metal', roughness: 0.5, metalness: 0.3 })).toMatchObject({
+    color: '#ff0000',
+    roughness: 0.5,
+    metalness: 0.3
+  })
   expect(Object.isFrozen(kit)).toBe(true)
   expect(Object.keys(kit)).toEqual([
     'clamp',
