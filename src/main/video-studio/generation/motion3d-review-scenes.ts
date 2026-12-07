@@ -8,14 +8,18 @@ export function motion3dReviewScenes(
   let startFrame = 0
   return shots.map((shot, index) => {
     const durationFrames = Math.round(shot.durationSeconds * fps)
+    const beats =
+      shot.visualMode !== 'json-fallback' && shot.sceneCode
+        ? shot.sceneCode.beats
+        : shot.motion?.beats
     const scene = {
       sceneId: `scene-${index + 1}`,
       startSeconds: startFrame / fps,
       durationSeconds: durationFrames / fps,
       narration: shot.narration,
       action: shot.action,
-      actionTimes: shot.motion?.beats
-        .map(({ at }) => Math.round(at * (durationFrames - 1)) / fps)
+      actionTimes: beats
+        ?.map(({ at }) => Math.round(at * (durationFrames - 1)) / fps)
         .filter((time) => time > 0)
     }
     startFrame += durationFrames

@@ -7,20 +7,26 @@ import {
 } from '../../../shared/video-studio/video-studio-generation-contract'
 import { VideoStudioResearchSourceSchema } from '../../../shared/video-studio/video-studio-storyboard-contract'
 import type { GeneratedShot } from './generate-producer-narration'
-import { GeneratedSceneMotionSchema, GeneratedVideoAssetSchema } from './motion3d-assets'
+import { GeneratedMotionAssetSchema, type GeneratedMotionAsset } from './motion3d-asset-coder'
+import {
+  GeneratedSceneMotionSchema,
+  GeneratedVideoAssetSchema,
+  type GeneratedVideoAsset
+} from './motion3d-assets'
 import { SHOT_TRANSITIONS } from './motion3d-stage-spec'
 import { ClaimLedgerEntrySchema } from './motion3d-claim-ledger'
 import { runWithConcurrencyLimit } from './motion3d-model-client'
 import type { Motion3dResearchContext } from './motion3d-research-draft'
+import {
+  animateSceneCodeWithFallback,
+  GeneratedSceneCodeSchema,
+  type GeneratedSceneCode
+} from './motion3d-scene-coder'
 import { computeStageInputHash, type StageCheckpointStore } from './motion3d-stage-checkpoints'
 import { AnalogyDesignSchema } from './story-engine/analogy-designer'
 import { BeatScriptStageOutputSchema } from './story-engine/beat-script-engine'
 import { TopicSelectionArtifactSchema } from './story-engine/topic-discovery'
-import {
-  animateProducerShot,
-  type ProducerScript,
-  type VideoProducerRequest
-} from './video-producer-planning'
+import type { ProducerScript, VideoProducerRequest } from './video-producer-planning'
 
 import type { VideoProducerReferenceAnalysis } from './video-producer-reference'
 
@@ -73,20 +79,30 @@ const NarrationShotCheckpointSchema = z.object({
     .optional()
 })
 
+const CheckpointAssetEntrySchema = z.preprocess((raw) => {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && !('mode' in raw)) {
+    return { mode: 'json-fallback', asset: raw }
+  }
+  return raw
+}, GeneratedMotionAssetSchema)
+
 export const StageCheckpointSchemas = {
   references: ReferenceAnalysisCheckpointSchema,
   research: ResearchContextCheckpointSchema,
   analogy: AnalogyDesignSchema,
   script: BeatScriptStageOutputSchema,
   idea: ProducerScriptCheckpointSchema,
-  assets: z.array(GeneratedVideoAssetSchema),
+  assets: z.array(CheckpointAssetEntrySchema),
   narration: z.array(NarrationShotCheckpointSchema) as z.ZodType<GeneratedShot[]>,
   motion: z.array(
     z.object({
       sceneIndex: z.number().int().nonnegative(),
       engine: z.enum(['hyperframes', 'remotion']).optional(),
       engineReason: z.string().optional(),
-      motion: GeneratedSceneMotionSchema.optional()
+      visualMode: z.enum(['code', 'json-fallback']).optional(),
+      sceneCode: GeneratedSceneCodeSchema.optional(),
+      motion: GeneratedSceneMotionSchema.optional(),
+      fallbackAssets: z.array(GeneratedVideoAssetSchema).optional()
     })
   )
 }
@@ -176,23 +192,27 @@ export function groupShotIndicesByWorldContinuity(shots: readonly GeneratedShot[
   return chains
 }
 
+export type MotionStageShotResult = {
+  sceneIndex: number
+  engine?: 'hyperframes' | 'remotion'
+  engineReason?: string
+  visualMode?: 'code' | 'json-fallback'
+  sceneCode?: GeneratedSceneCode
+  motion?: GeneratedShot['motion']
+  fallbackAssets?: GeneratedVideoAsset[]
+}
+
 export async function animateShotsWithContinuity(params: {
   shots: GeneratedShot[]
-  assets: readonly z.infer<typeof GeneratedVideoAssetSchema>[]
+  assets: readonly GeneratedMotionAsset[]
   request: VideoProducerRequest
   remotionAvailable: boolean
   concurrency: number
   recurringQaRules?: readonly string[]
+  projectDir?: string
   onLog?: (line: string) => void
   signal: AbortSignal
-}): Promise<
-  {
-    sceneIndex: number
-    engine?: 'hyperframes' | 'remotion'
-    engineReason?: string
-    motion?: GeneratedShot['motion']
-  }[]
-> {
+}): Promise<MotionStageShotResult[]> {
   const {
     shots,
     assets,
@@ -200,15 +220,18 @@ export async function animateShotsWithContinuity(params: {
     remotionAvailable,
     concurrency,
     recurringQaRules,
+    projectDir,
     onLog,
     signal
   } = params
   const chains = groupShotIndicesByWorldContinuity(shots)
+  const fallbackAssetsByIndex = new Map<number, GeneratedVideoAsset[]>()
   await runWithConcurrencyLimit(
     chains,
     concurrency,
     async (chain) => {
       let priorMotion: GeneratedShot['motion']
+      let priorContinuity: string | undefined
       for (const index of chain) {
         signal.throwIfAborted()
         const shot = shots[index]!
@@ -217,49 +240,75 @@ export async function animateShotsWithContinuity(params: {
           shot.engine = 'remotion'
           shot.engineReason = 'Source-backed comparison uses the Remotion chart composition.'
           priorMotion = undefined
+          priorContinuity = undefined
         } else {
-          shot.engineReason = remotionAvailable
-            ? 'Scene uses procedural 3D assets and motion in Three.js.'
-            : 'Remotion is unavailable on this host; scene was planned for Three.js.'
-          shot.motion = await animateProducerShot({
+          const result = await animateSceneCodeWithFallback({
             request,
             shot,
+            sceneIndex: index,
             assets,
             narrationSeconds: shot.audioSeconds,
             durationSeconds: shot.durationSeconds,
             captions: shot.captions,
+            priorContinuity,
             priorMotion,
             recurringQaRules,
+            projectDir,
+            onLog,
             signal
           })
-          priorMotion = shot.motion
+          if (result.visualMode === 'code') {
+            shot.visualMode = 'code'
+            shot.sceneCode = result.sceneCode
+            shot.motion = undefined
+            shot.engineReason = remotionAvailable
+              ? 'Scene uses modular Three.js code assets and scene module.'
+              : 'Remotion is unavailable on this host; scene uses modular Three.js code.'
+            priorContinuity = result.sceneCode.continuityNote ?? shot.action
+            priorMotion = undefined
+          } else {
+            shot.visualMode = 'json-fallback'
+            shot.motion = result.motion
+            shot.sceneCode = undefined
+            shot.engineReason = remotionAvailable
+              ? 'Scene uses procedural 3D assets and motion in Three.js.'
+              : 'Remotion is unavailable on this host; scene was planned for Three.js.'
+            priorMotion = result.motion
+            priorContinuity = undefined
+            if (result.fallbackAssets?.length) {
+              fallbackAssetsByIndex.set(index, result.fallbackAssets)
+            }
+          }
         }
       }
     },
     signal
   )
-  return shots.map((shot, sceneIndex) => ({
-    sceneIndex,
-    ...(shot.engine ? { engine: shot.engine } : {}),
-    ...(shot.engineReason ? { engineReason: shot.engineReason } : {}),
-    ...(shot.motion ? { motion: shot.motion } : {})
-  }))
+  return shots.map((shot, sceneIndex) => {
+    const fallbackAssets = fallbackAssetsByIndex.get(sceneIndex)
+    return {
+      sceneIndex,
+      ...(shot.engine ? { engine: shot.engine } : {}),
+      ...(shot.engineReason ? { engineReason: shot.engineReason } : {}),
+      ...(shot.visualMode ? { visualMode: shot.visualMode } : {}),
+      ...(shot.sceneCode ? { sceneCode: shot.sceneCode } : {}),
+      ...(shot.motion ? { motion: shot.motion } : {}),
+      ...(fallbackAssets?.length ? { fallbackAssets } : {})
+    }
+  })
 }
 
 export function applyMotionResultsToShots(
   shots: GeneratedShot[],
-  motionResults: readonly {
-    sceneIndex: number
-    engine?: 'hyperframes' | 'remotion'
-    engineReason?: string
-    motion?: GeneratedShot['motion']
-  }[]
+  motionResults: readonly MotionStageShotResult[]
 ): void {
   for (const entry of motionResults) {
     const target = shots[entry.sceneIndex]
     if (target) {
       target.engine = entry.engine
       target.engineReason = entry.engineReason
+      target.visualMode = entry.visualMode
+      target.sceneCode = entry.sceneCode
       target.motion = entry.motion
     }
   }

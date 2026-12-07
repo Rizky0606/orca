@@ -4,6 +4,7 @@ import { CINEMA_KIT_SOURCE } from './motion3d-cinema-kit'
 import { buildMotion3dComposition } from './motion3d-composition'
 import { GeneratedSceneMotionSchema } from './motion3d-assets'
 import { renderEditorialSceneHeader } from './motion3d-editorial-overlay'
+import { GeneratedSceneCodeSchema } from './motion3d-scene-coder'
 import { STAGE_SCENE_SOURCE } from './motion3d-stage-scene'
 
 const motion = GeneratedSceneMotionSchema.parse({
@@ -194,4 +195,99 @@ it('normalizes TorusGeometry outer radius, enables PMREM studio IBL, and embeds 
     'fitPortrait',
     'orbitCamera'
   ])
+})
+
+it('builds a hybrid composition mixing a code scene and a json-fallback scene', () => {
+  const project = VideoStudioProjectSchema.parse({
+    id: 'hybrid-codegen-fixture',
+    title: 'Hybrid Three.js Composition',
+    prompt: '',
+    aspectRatio: '9:16',
+    durationSeconds: 8,
+    workflowStage: 'production',
+    createdAt: 0,
+    updatedAt: 0
+  })
+  const sceneCode = GeneratedSceneCodeSchema.parse({
+    code: [
+      'const root = new THREE.Group();',
+      'const bike = assets["bike"]();',
+      'const mascot = assets["mascot"]();',
+      'kit.fitPortrait(bike.root, { maxWidth: 2.1, groundY: 0 });',
+      'root.add(bike.root, mascot.root);',
+      'return {',
+      '  root,',
+      '  anchors: { rear_wheel: bike.parts.wheel },',
+      '  update(localSeconds, progress, camera) {',
+      '    bike.parts.wheel.rotation.z = -localSeconds * 4;',
+      '    kit.orbitCamera(camera, { target: [0, 0.7, 0], radius: 6.8, azimuth: [0.5, -0.25], elevation: 2.1, fov: 36 }, progress);',
+      '  }',
+      '};'
+    ].join('\n'),
+    hud: {
+      eyebrow: 'FENOMENA',
+      overlayStyle: 'lab-hud',
+      emphasisWords: ['roda'],
+      callouts: [{ id: 'wheel', label: 'Roda Belakang', anchor: { anchorKey: 'rear_wheel' } }],
+      dataCards: [{ id: 'rpm', eyebrow: 'PUTARAN', value: '120', unit: 'RPM' }]
+    },
+    beats: [{ at: 0.4, action: 'Rear wheel spins smoothly' }]
+  })
+
+  const built = buildMotion3dComposition(
+    project,
+    [
+      {
+        heading: 'Sepeda melaju',
+        narration: 'Roda berputar menjaga keseimbangan.',
+        assetIds: ['bike', 'mascot'],
+        visualMode: 'code',
+        sceneCode,
+        durationSeconds: 4,
+        audioSeconds: 3.5
+      },
+      {
+        heading: 'Lembar kertas',
+        narration: 'Kertas menunjukkan arah gaya.',
+        visualMode: 'json-fallback',
+        motion,
+        durationSeconds: 4,
+        audioSeconds: 3.5
+      }
+    ],
+    'id',
+    undefined,
+    undefined,
+    undefined,
+    ['bike']
+  )
+
+  expect(built.sceneModules).toHaveLength(1)
+  expect(built.sceneModules[0]!.file).toBe('scenes/scene-1.js')
+  expect(built.sceneModules[0]!.content).toContain(
+    'export function createScene(THREE, kit, assets)'
+  )
+  expect(built.sceneModules[0]!.content).toContain('export const hud =')
+
+  expect(built.productionPlan.scenes[0]).toMatchObject({
+    sceneId: 'scene-1',
+    visualMode: 'code',
+    sceneCodeFile: 'scenes/scene-1.js',
+    assetFiles: ['assets/models/bike.js', 'assets/generated/mascot.json']
+  })
+  expect(built.productionPlan.scenes[1]).toMatchObject({
+    sceneId: 'scene-2',
+    visualMode: 'json-fallback',
+    assetFiles: ['assets/generated/paper.json']
+  })
+  expect(built.productionPlan.scenes[1]!.sceneCodeFile).toBeUndefined()
+
+  expect(built.stageJs).toContain('./assets/models/bike.js')
+  expect(built.stageJs).toContain('./scenes/scene-1.js')
+  expect(built.stageJs).toContain('assets/generated/mascot.json')
+  expect(built.stageJs).toContain('assets/generated/paper.json')
+  expect(built.stageJs).toContain('window.__hfSceneErrors')
+  expect(built.stageJs).toContain('resolveViewAnchor')
+  expect(built.scenes[0]).toContain('01 · FENOMENA')
+  expect(built.scenes[0]).toContain('PUTARAN')
 })

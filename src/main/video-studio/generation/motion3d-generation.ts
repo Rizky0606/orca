@@ -49,8 +49,9 @@ import {
   runCheckpointedStage,
   StageCheckpointSchemas
 } from './motion3d-stage-runner'
+import { designCodeAssetsWithFallback, type GeneratedMotionAsset } from './motion3d-asset-coder'
 import { runMotion3dStoryPipeline } from './story-engine/motion3d-story-pipeline'
-import { designProducerAssets, type VideoProducerSession } from './video-producer-planning'
+import type { VideoProducerSession } from './video-producer-planning'
 import type { CreativeReviewResult } from './video-studio-creative-qa'
 import { runtimeFiles } from './write-motion-runtime'
 
@@ -131,7 +132,7 @@ export async function prepareMotion3dProject(params: {
         signal
       })
 
-    const assets = await runCheckpointedStage({
+    const assets: GeneratedMotionAsset[] = await runCheckpointedStage({
       checkpoints,
       stage: 'generate_assets',
       input: { shots: plan.shots },
@@ -140,7 +141,13 @@ export async function prepareMotion3dProject(params: {
       onLog,
       execute: async () => {
         onLog?.(`[assets] Designing 3D procedural assets for ${plan.shots.length} scenes…`)
-        const built = await designProducerAssets(request, plan, signal, { projectDir })
+        const built = await designCodeAssetsWithFallback({
+          request,
+          plan,
+          signal,
+          projectDir,
+          onLog
+        })
         onLog?.(`[assets] Ready: ${built.length} 3D assets`)
         return built
       }
@@ -211,19 +218,29 @@ export async function prepareMotion3dProject(params: {
           remotionAvailable,
           concurrency: resolveAnimatorConcurrency(modelsConfig),
           recurringQaRules,
+          projectDir,
           onLog,
           signal
         })
     })
     applyMotionResultsToShots(shots, motionResults)
+    const fallbackAssets = motionResults.flatMap((entry) => entry.fallbackAssets ?? [])
 
-    const { verified, assetFiles, compositionFiles } = await runStagedCompositionAndCheck({
+    const {
+      verified,
+      assetFiles,
+      compositionFiles,
+      assets: checkedAssets,
+      fallbackAssets: checkedFallbackAssets
+    } = await runStagedCompositionAndCheck({
       staged,
       projectDir,
       project,
       plan,
       shots,
       assets,
+      fallbackAssets,
+      request,
       preset,
       visualDefaults,
       research,
@@ -268,7 +285,9 @@ export async function prepareMotion3dProject(params: {
         project,
         projectDir,
         shots,
-        assets,
+        assets: checkedAssets,
+        fallbackAssets: checkedFallbackAssets,
+        plan,
         language: plan.language,
         preset,
         visualDefaults,

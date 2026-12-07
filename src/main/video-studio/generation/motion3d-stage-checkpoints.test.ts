@@ -15,7 +15,7 @@ import {
   readStageManifest,
   summarizeStageManifest
 } from './motion3d-stage-checkpoints'
-import { groupShotIndicesByWorldContinuity } from './motion3d-stage-runner'
+import { groupShotIndicesByWorldContinuity, StageCheckpointSchemas } from './motion3d-stage-runner'
 
 const tempDirs: string[] = []
 
@@ -86,6 +86,57 @@ it('groups consecutive shots sharing assets into sequential chains and separates
     mkShot(['battery'])
   ])
   expect(chains).toEqual([[0, 1], [2], [3], [4]])
+})
+
+it('upgrades legacy asset checkpoints and validates hybrid code/json motion checkpoints', () => {
+  const legacyAssets = StageCheckpointSchemas.assets.parse([
+    {
+      id: 'cup',
+      label: 'Coffee Cup',
+      components: [
+        { id: 'body', shape: 'cylinder', size: [0.5, 0.8, 0.5], material: { color: '#ffffff' } }
+      ]
+    }
+  ])
+  expect(legacyAssets).toEqual([
+    {
+      mode: 'json-fallback',
+      asset: {
+        id: 'cup',
+        label: 'Coffee Cup',
+        components: [
+          { id: 'body', shape: 'cylinder', size: [0.5, 0.8, 0.5], material: { color: '#ffffff' } }
+        ]
+      }
+    }
+  ])
+
+  const motionEntries = StageCheckpointSchemas.motion.parse([
+    {
+      sceneIndex: 0,
+      visualMode: 'code',
+      sceneCode: {
+        code: 'const root = new THREE.Group(); return { root, update() {} };',
+        hud: { overlayStyle: 'lab-hud', eyebrow: 'FENOMENA' },
+        beats: [{ at: 0.5, action: 'Reveal' }]
+      }
+    },
+    {
+      sceneIndex: 1,
+      visualMode: 'json-fallback',
+      fallbackAssets: [
+        {
+          id: 'cup',
+          label: 'Coffee Cup',
+          components: [
+            { id: 'body', shape: 'cylinder', size: [0.5, 0.8, 0.5], material: { color: '#ffffff' } }
+          ]
+        }
+      ]
+    }
+  ])
+  expect(motionEntries[0]?.visualMode).toBe('code')
+  expect(motionEntries[1]?.fallbackAssets?.[0]?.id).toBe('cup')
 })
 
 it('scores source quality by domain authority and retries alternative search queries with claim ledger', async () => {

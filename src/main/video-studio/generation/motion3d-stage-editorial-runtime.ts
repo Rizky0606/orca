@@ -166,6 +166,19 @@ function clearCalloutLayer() {
   if (pills) pills.innerHTML = ''
 }
 
+function resolveViewAnchor(anchors, anchorKey) {
+  if (!anchors || !anchorKey) return undefined
+  if (anchors[anchorKey]) return anchors[anchorKey]
+  const norm = (value) => String(value).toLowerCase().replace(/[^a-z0-9]/g, '')
+  const target = norm(anchorKey)
+  for (const key of Object.keys(anchors)) {
+    if (key.toLowerCase() === anchorKey.toLowerCase() || norm(key) === target) {
+      return anchors[key]
+    }
+  }
+  return undefined
+}
+
 function updateEditorialCallouts(view, progress, sceneIndex) {
   const dom = ensureCalloutLayer()
   if (!dom || !dom.svg || !dom.pills) return
@@ -192,8 +205,17 @@ function updateEditorialCallouts(view, progress, sceneIndex) {
       if (progress < startAt || progress > endAt) continue
       if (c.anchor.position) {
         calloutProjectionVec.set(...c.anchor.position)
+      } else if (c.anchor.anchorKey) {
+        const obj = resolveViewAnchor(view.anchors, c.anchor.anchorKey)
+        if (!obj || typeof obj.getWorldPosition !== 'function') continue
+        obj.getWorldPosition(calloutProjectionVec)
+        if (c.anchor.offset) {
+          calloutProjectionVec.x += c.anchor.offset[0]
+          calloutProjectionVec.y += c.anchor.offset[1]
+          calloutProjectionVec.z += c.anchor.offset[2]
+        }
       } else {
-        const asset = view.assets.get(c.anchor.instanceId)
+        const asset = view.assets?.get(c.anchor.instanceId)
         const part = c.anchor.componentId ? asset?.parts.get(c.anchor.componentId) : undefined
         const obj = part ? part.object : asset?.root
         if (!obj) continue

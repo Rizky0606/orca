@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { VIDEO_STUDIO_PRODUCTION_PLAN_FILE } from '../../../shared/video-studio/video-studio-production-plan'
 import type { VideoStudioProject } from '../../../shared/video-studio/video-studio-project'
@@ -9,6 +9,8 @@ import { buildMotion3dAudioStems, type TimedSfxPlacement } from './motion3d-audi
 import type { AudioMood } from './motion3d-audio-library'
 import { buildMotion3dComposition, type Motion3dShot } from './motion3d-composition'
 import type { Motion3dOpenMotionPreset } from './motion3d-openmotion-preset'
+import { shotHud } from './motion3d-production-plan'
+import { generatedSceneCodePath } from './motion3d-scene-coder'
 import type { Motion3dVisualDefaults } from './motion3d-visual-style'
 import type { ProducerChart } from './video-producer-planning'
 import type { VideoProducerReferenceAnalysis } from './video-producer-reference'
@@ -17,6 +19,7 @@ export async function writeMotion3dProductionComposition(params: {
   project: VideoStudioProject
   projectDir?: string
   shots: (Motion3dShot & { chart?: ProducerChart; action?: string; evidence?: number[] })[]
+  codeAssetIds?: readonly string[]
   language: 'id' | 'en'
   idea: string
   preset?: Motion3dOpenMotionPreset
@@ -26,21 +29,24 @@ export async function writeMotion3dProductionComposition(params: {
   signal: AbortSignal
   referenceAnalysis?: readonly VideoProducerReferenceAnalysis[]
 }) {
-  const { project, projectDir, shots, language, staged, deps, signal } = params
+  const { project, projectDir, shots, codeAssetIds, language, staged, deps, signal } = params
   signal.throwIfAborted()
   const basePlan = buildMotion3dComposition(
     project,
     shots,
     language,
     params.preset,
-    params.visualDefaults
+    params.visualDefaults,
+    undefined,
+    codeAssetIds
   )
   const ffmpeg = await deps.resolveCommand('ffmpeg')
   let audioStemFiles: string[] = []
   let masterAudioFile: string | undefined
   if (ffmpeg) {
     const mood: AudioMood =
-      shots.find((shot) => shot.motion?.musicMood)?.motion?.musicMood ?? 'curious'
+      shots.map((shot) => shotHud(shot)?.musicMood).find((m): m is AudioMood => m !== undefined) ??
+      'curious'
     const narrationClips = basePlan.productionPlan.scenes
       .map((scene) =>
         scene.narrationFile
@@ -55,7 +61,7 @@ export async function writeMotion3dProductionComposition(params: {
     for (const [index, scene] of basePlan.productionPlan.scenes.entries()) {
       const startSec = scene.startFrame / basePlan.productionPlan.fps
       const durSec = scene.durationFrames / basePlan.productionPlan.fps
-      const cues = shots[index]?.motion?.sfxCues ?? []
+      const cues = shotHud(shots[index]!)?.sfxCues ?? []
       for (const cue of cues) {
         sfxPlacements.push({ atSeconds: startSec + cue.at * durSec, type: cue.type })
       }
@@ -83,7 +89,8 @@ export async function writeMotion3dProductionComposition(params: {
         language,
         params.preset,
         params.visualDefaults,
-        masterAudioFile
+        masterAudioFile,
+        codeAssetIds
       )
     : basePlan
   const { width, height, fps, scenes } = source.productionPlan
@@ -117,6 +124,9 @@ export async function writeMotion3dProductionComposition(params: {
       `${JSON.stringify(params.referenceAnalysis, null, 2)}\n`
     )
   }
+  if (source.sceneModules.length > 0) {
+    await mkdir(join(staged, 'scenes'), { recursive: true })
+  }
   await Promise.all([
     writeFile(join(staged, 'index.html'), source.indexHtml),
     writeFile(join(staged, 'stage.js'), source.stageJs),
@@ -147,7 +157,9 @@ export async function writeMotion3dProductionComposition(params: {
           src: scenes[i].compositionFile,
           voiceover: shot.narration,
           voiceoverFile: scenes[i].narrationFile,
-          assets: [...new Set(shot.motion?.assets.map(({ assetId }) => assetId))],
+          assets: [
+            ...new Set(shot.motion?.assets.map(({ assetId }) => assetId) ?? shot.assetIds ?? [])
+          ],
           motionPresets: [],
           lockedSections: [],
           extra: {
@@ -162,7 +174,15 @@ export async function writeMotion3dProductionComposition(params: {
         lockedSections: []
       })
     ),
-    ...source.scenes.map((html, i) => writeFile(join(staged, scenes[i].compositionFile), html))
+    ...source.scenes.map((html, i) => writeFile(join(staged, scenes[i].compositionFile), html)),
+    ...source.sceneModules.map(({ file, content }) =>
+      writeFile(join(staged, file), content, 'utf8')
+    ),
+    ...scenes.map((scene, i) =>
+      scene.sceneCodeFile
+        ? Promise.resolve()
+        : rm(join(staged, generatedSceneCodePath(i)), { force: true }).catch(() => {})
+    )
   ])
   return [
     'index.html',
@@ -172,6 +192,7 @@ export async function writeMotion3dProductionComposition(params: {
     VIDEO_STUDIO_PRODUCTION_PLAN_FILE,
     ...(params.referenceAnalysis?.length ? [referencePath] : []),
     ...audioStemFiles,
+    ...source.sceneModules.map(({ file }) => file),
     ...scenes.flatMap(({ compositionFile, narrationFile, renderedVisualFile }) =>
       [compositionFile, narrationFile, renderedVisualFile].filter(
         (path): path is string => path !== undefined

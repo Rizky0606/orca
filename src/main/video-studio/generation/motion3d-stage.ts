@@ -1,12 +1,19 @@
 import { escapeHtml } from '../video-studio-document-seeds'
+import { generatedCodeAssetPath } from './motion3d-asset-coder'
 import {
   GeneratedSceneMotionSchema,
   generatedVideoAssetPath,
   type GeneratedSceneMotion
 } from './motion3d-assets'
-import type { Motion3dOpenMotionPreset } from './motion3d-openmotion-preset'
 import { CINEMA_KIT_SOURCE } from './motion3d-cinema-kit'
+import type { Motion3dOpenMotionPreset } from './motion3d-openmotion-preset'
+import {
+  GeneratedSceneCodeSchema,
+  generatedSceneCodePath,
+  type GeneratedSceneCode
+} from './motion3d-scene-coder'
 import { STAGE_EDITORIAL_RUNTIME_SOURCE } from './motion3d-stage-editorial-runtime'
+import { STAGE_HOST_RUNTIME_SOURCE } from './motion3d-stage-host-runtime'
 import { STAGE_SCENE_SOURCE } from './motion3d-stage-scene'
 import {
   indexScenePlacements,
@@ -15,86 +22,119 @@ import {
 } from './motion3d-stage-spec'
 import type { Motion3dVisualDefaults } from './motion3d-visual-style'
 
+export type Motion3dStageShotInput = {
+  start: number
+  duration: number
+  motion?: GeneratedSceneMotion | null
+  sceneCode?: GeneratedSceneCode | null
+  assetIds?: readonly string[]
+  beatMotionSpeed?: number
+}
+
 export function buildGeneratedMotion3dStage(
-  shots: readonly {
-    start: number
-    duration: number
-    motion: GeneratedSceneMotion | null
-    beatMotionSpeed?: number
-  }[],
+  shots: readonly Motion3dStageShotInput[],
   preset?: Motion3dOpenMotionPreset,
   fps?: number,
-  visualDefaults?: Motion3dVisualDefaults
+  visualDefaults?: Motion3dVisualDefaults,
+  codeAssetIds: readonly string[] = []
 ): string {
   if (fps !== undefined && (!Number.isInteger(fps) || fps < 1)) {
     throw new Error('Invalid procedural scene frame rate')
   }
+  const codeSet = new Set(codeAssetIds)
+  const codePaths = new Map<string, string>()
+  for (const assetId of codeSet) {
+    codePaths.set(assetId, `./${generatedCodeAssetPath(assetId)}`)
+  }
   const paths = new Map<string, string>()
-  const timedMotions = shots.map(({ start, duration, motion, beatMotionSpeed }) => {
-    if (!Number.isFinite(start) || start < 0 || !Number.isFinite(duration) || duration <= 0) {
-      throw new Error('Invalid procedural scene timing')
-    }
-    const first = fps === undefined ? start : Math.round(start * fps)
-    const last =
-      fps === undefined
-        ? start + duration
-        : Math.max(first, Math.round((start + duration) * fps) - 1)
-    const span = fps === undefined ? duration : last - first
-    if (!motion) {
-      return { first, last, span, motion: null }
-    }
-    const { assets, camera, tracks, world, motionSpeed, flowStreams, callouts } =
-      GeneratedSceneMotionSchema.parse(motion)
-    for (const { assetId } of assets) {
-      if (!paths.has(assetId)) {
-        paths.set(assetId, generatedVideoAssetPath(assetId))
+  const timedMotions = shots.map(
+    ({ start, duration, motion, sceneCode, assetIds, beatMotionSpeed }, index) => {
+      if (!Number.isFinite(start) || start < 0 || !Number.isFinite(duration) || duration <= 0) {
+        throw new Error('Invalid procedural scene timing')
       }
-    }
-    const placed = indexScenePlacements(assets)
-    const lanes = tracks.map(({ target, property, axis, keyframes }) => {
-      const frames = keyframes.map((frame) => ({ ...frame }))
-      if (fps !== undefined) {
-        let count = 0
-        for (const frame of frames) {
-          frame.at = Math.round(frame.at * span)
-          if (count > 0 && frames[count - 1]!.at === frame.at) {
-            frames[count - 1] = frame
-          } else {
-            frames[count++] = frame
+      const first = fps === undefined ? start : Math.round(start * fps)
+      const last =
+        fps === undefined
+          ? start + duration
+          : Math.max(first, Math.round((start + duration) * fps) - 1)
+      const span = fps === undefined ? duration : last - first
+      if (sceneCode) {
+        const parsedScene = GeneratedSceneCodeSchema.parse(sceneCode)
+        for (const assetId of assetIds ?? []) {
+          if (!codeSet.has(assetId) && !paths.has(assetId)) {
+            paths.set(assetId, generatedVideoAssetPath(assetId))
           }
         }
-        frames.length = count
+        const callouts = parsedScene.hud.callouts?.length
+          ? parsedScene.hud.callouts.map((c) => ({ ...c, label: escapeHtml(c.label) }))
+          : undefined
+        return {
+          kind: 'code' as const,
+          first,
+          last,
+          span,
+          durationSeconds: duration,
+          sceneModule: `./${generatedSceneCodePath(index)}`,
+          ...(callouts ? { callouts } : {})
+        }
       }
+      if (!motion) {
+        return { kind: 'none' as const, first, last, span, motion: null }
+      }
+      const { assets, camera, tracks, world, motionSpeed, flowStreams, callouts } =
+        GeneratedSceneMotionSchema.parse(motion)
+      for (const { assetId } of assets) {
+        if (!paths.has(assetId)) {
+          paths.set(assetId, generatedVideoAssetPath(assetId))
+        }
+      }
+      const placed = indexScenePlacements(assets)
+      const lanes = tracks.map(({ target, property, axis, keyframes }) => {
+        const frames = keyframes.map((frame) => ({ ...frame }))
+        if (fps !== undefined) {
+          let count = 0
+          for (const frame of frames) {
+            frame.at = Math.round(frame.at * span)
+            if (count > 0 && frames[count - 1]!.at === frame.at) {
+              frames[count - 1] = frame
+            } else {
+              frames[count++] = frame
+            }
+          }
+          frames.length = count
+        }
+        return {
+          target:
+            typeof target === 'string'
+              ? target
+              : {
+                  instanceId: placedInstanceId(resolveScenePlacement(placed, target)!),
+                  componentId: target.componentId
+                },
+          property,
+          axis,
+          keyframes: frames
+        }
+      })
       return {
-        target:
-          typeof target === 'string'
-            ? target
-            : {
-                instanceId: placedInstanceId(resolveScenePlacement(placed, target)!),
-                componentId: target.componentId
-              },
-        property,
-        axis,
-        keyframes: frames
-      }
-    })
-    return {
-      first,
-      last,
-      span,
-      motionSpeed: (motionSpeed ?? beatMotionSpeed ?? 1) * (preset?.motionSpeed ?? 1),
-      motion: {
-        assets,
-        camera,
-        tracks: lanes,
-        world,
-        ...(flowStreams?.length ? { flowStreams } : {}),
-        ...(callouts?.length
-          ? { callouts: callouts.map((c) => ({ ...c, label: escapeHtml(c.label) })) }
-          : {})
+        kind: 'json' as const,
+        first,
+        last,
+        span,
+        motionSpeed: (motionSpeed ?? beatMotionSpeed ?? 1) * (preset?.motionSpeed ?? 1),
+        motion: {
+          assets,
+          camera,
+          tracks: lanes,
+          world,
+          ...(flowStreams?.length ? { flowStreams } : {}),
+          ...(callouts?.length
+            ? { callouts: callouts.map((c) => ({ ...c, label: escapeHtml(c.label) })) }
+            : {})
+        }
       }
     }
-  })
+  )
   const { cameraSweepDegrees = 0 } = preset ?? {}
   const defaultWorld = visualDefaults ?? null
   const draftMode = visualDefaults?.draftMode === true
@@ -103,6 +143,7 @@ export function buildGeneratedMotion3dStage(
 const canvas = document.getElementById('motion-stage')
 const shots = ${JSON.stringify(timedMotions)}
 const files = ${JSON.stringify([...paths])}
+const codeFiles = ${JSON.stringify([...codePaths])}
 const frameRate = ${fps ?? 'null'}
 const aspect = canvas.width / canvas.height
 const sweep = ${cameraSweepDegrees} * Math.PI / 180
@@ -119,176 +160,10 @@ let lastTimestamp
 ${CINEMA_KIT_SOURCE}
 ${STAGE_SCENE_SOURCE}
 ${STAGE_EDITORIAL_RUNTIME_SOURCE}
-
-function applyEasing(t, ease) {
-  if (ease === 'easeIn') return t * t
-  if (ease === 'easeOut') return 1 - (1 - t) ** 2
-  if (ease === 'easeInOut') return t * t * (3 - 2 * t)
-  return t
-}
-
-function applyCameraPreset(camera, basePosition, cameraTarget, baseFov, camPreset, progress) {
-  if (!camPreset) return
-  const t = applyEasing(progress, camPreset.ease ?? 'easeInOut')
-  const amount = camPreset.amount ?? 0.35
-  if (camPreset.type === 'dolly-in') {
-    camera.position.lerpVectors(basePosition, cameraTarget, Math.min(0.65, amount * 0.5) * t)
-  } else if (camPreset.type === 'pull-back') {
-    const away = basePosition.clone().sub(cameraTarget).multiplyScalar(1 + amount * 0.5 * t).add(cameraTarget)
-    camera.position.copy(away)
-  } else if (camPreset.type === 'orbit') {
-    const rad = ((camPreset.angleDegrees ?? 28) * Math.PI) / 180
-    camera.position.copy(basePosition).sub(cameraTarget).applyAxisAngle(vertical, rad * (t - 0.5)).add(cameraTarget)
-  } else if (camPreset.type === 'top-down-reveal') {
-    const high = basePosition.clone()
-    high.y += Math.max(2, amount * 6)
-    camera.position.lerpVectors(high, basePosition, t)
-  } else if (camPreset.type === 'rack-focus' && camera.isPerspectiveCamera) {
-    const targetFov = Math.max(16, Math.min(80, baseFov - amount * 10 * t))
-    if (camera.fov !== targetFov) {
-      camera.fov = targetFov
-      camera.updateProjectionMatrix()
-    }
-  }
-}
-
-function trackSetter(target, property, axis, assets, cameraPosition, cameraTarget, camera) {
-  if (target === 'camera') {
-    if (property === 'fov') {
-      return (value) => {
-        if (camera.fov !== value) {
-          camera.fov = value
-          camera.updateProjectionMatrix()
-        }
-      }
-    }
-    const vector = property === 'position' ? cameraPosition : cameraTarget
-    return (value) => { vector[axis] = value }
-  }
-  if (target === 'keyLight') return (value) => { keyLight.intensity = value }
-  const asset = assets.get(target.instanceId)
-  const part = target.componentId ? asset.parts.get(target.componentId) : undefined
-  if (target.componentId && !part) {
-    throw new Error('Missing procedural component: ' + target.instanceId + '/' + target.componentId)
-  }
-  if (property === 'bend') {
-    if (!part?.bend) throw new Error('A bend lane must target a sheet component')
-    return part.bend
-  }
-  if (property === 'clipOffset') {
-    if (!part?.section) throw new Error('A clipOffset lane must target a physical component with a section')
-    return part.section.setOffset
-  }
-  if (property === 'opacity') {
-    const mesh = part?.mesh
-    if (!mesh) throw new Error('An opacity lane must target a physical component')
-    return (value) => {
-      const transparent = value < 1
-      if (mesh.material.transparent !== transparent) {
-        mesh.material.transparent = transparent
-        mesh.material.depthWrite = !transparent
-        mesh.material.needsUpdate = true
-      }
-      mesh.material.opacity = value
-      mesh.visible = value > 0
-      mesh.castShadow = !transparent
-    }
-  }
-  const object = part ? part.object : asset.root
-  const offset = part && property === 'position' ? part.pivot['xyz'.indexOf(axis)] : 0
-  return (value) => { object[property][axis] = value + offset }
-}
-
-function sample(keyframes, progress, speed) {
-  if (progress <= keyframes[0].at) return keyframes[0].value
-  for (let i = 1; i < keyframes.length; i += 1) {
-    const next = keyframes[i]
-    if (progress > next.at) continue
-    const previous = keyframes[i - 1]
-    if (previous.value === next.value) return next.value
-    const raw = (progress - previous.at) / (next.at - previous.at)
-    const t = applyEasing(raw ** (1 / (speed || 1)), next.ease)
-    return THREE.MathUtils.lerp(previous.value, next.value, t)
-  }
-  return keyframes[keyframes.length - 1].value
-}
-
-function buildView({ assets: placements, camera: framing, tracks, world, flowStreams, callouts }, speed, descriptors) {
-  const root = new THREE.Group()
-  const animated = new Map()
-  for (const { target, property } of tracks) {
-    if (property !== 'bend' && property !== 'opacity') continue
-    const { instanceId, componentId } = target
-    if (!animated.has(instanceId)) animated.set(instanceId, new Map())
-    const parts = animated.get(instanceId)
-    if (!parts.has(componentId)) parts.set(componentId, new Set())
-    parts.get(componentId).add(property)
-  }
-  const assets = new Map()
-  const updateSections = []
-  for (const placement of placements) {
-    const { assetId, instanceId = assetId } = placement
-    const asset = buildAsset(descriptors.get(assetId), placement, animated.get(instanceId), updateSections, world)
-    assets.set(instanceId, asset)
-    root.add(asset.root)
-  }
-  const halfHeight = framing.orthographicSize / 2
-  const baseFov = framing.fov ?? 33
-  const camera = framing.orthographicSize === undefined
-    ? new THREE.PerspectiveCamera(baseFov, aspect, 0.05, 250)
-    : new THREE.OrthographicCamera(-halfHeight * aspect, halfHeight * aspect, halfHeight, -halfHeight, 0.05, 250)
-  const cameraPosition = new THREE.Vector3(...framing.position)
-  const cameraTarget = new THREE.Vector3(...framing.target)
-  const lanes = tracks.map(({ target, property, axis, keyframes }) => ({
-    set: trackSetter(target, property, axis, assets, cameraPosition, cameraTarget, camera), keyframes
-  }))
-  const streamUpdaters = buildFlowStreams(flowStreams, root)
-  return {
-    root, camera, world, assets, callouts,
-    update(cursor, progress) {
-      for (const { set, keyframes } of lanes) set(sample(keyframes, cursor, speed))
-      for (const upd of streamUpdaters) upd(progress)
-      for (const updateSection of updateSections) updateSection()
-      camera.position.copy(cameraPosition)
-      applyCameraPreset(camera, cameraPosition, cameraTarget, baseFov, framing.preset, progress)
-      if (sweep !== 0) {
-        camera.position.sub(cameraTarget).applyAxisAngle(vertical, sweep * (progress - 0.5)).add(cameraTarget)
-      }
-      camera.lookAt(cameraTarget)
-    }
-  }
-}
-
-export function renderAt(timestamp) {
-  if (!Number.isFinite(timestamp)) return
-  latestTimestamp = timestamp
-  const time = frameRate === null ? timestamp : Math.round(timestamp * frameRate)
-  if (!views || time === lastTimestamp) return
-  lastTimestamp = time
-  const index = shots.findLastIndex(({ first }) => first <= time)
-  const shot = shots[index]
-  const view = shot && time <= shot.last ? views[index] : null
-  if (activeView !== view) {
-    if (activeView) scene.remove(activeView.root)
-    if (view) {
-      scene.add(view.root)
-      setWorld(view.world)
-    }
-    activeView = view
-  }
-  canvas.style.visibility = view ? 'visible' : 'hidden'
-  if (!view) {
-    clearCalloutLayer()
-    return
-  }
-  const localTime = time - shot.first
-  const progress = shot.span === 0 ? 0 : THREE.MathUtils.clamp(localTime / shot.span, 0, 1)
-  view.update(frameRate === null ? progress : localTime, progress)
-  renderer.render(scene, view.camera)
-  updateEditorialCallouts(view, progress, index)
-}
+${STAGE_HOST_RUNTIME_SOURCE}
 
 export const ready = (async () => {
+  window.__hfSceneErrors = []
   const descriptors = new Map(await Promise.all(files.map(async ([id, path]) => {
     const response = await fetch(new URL(path, import.meta.url), { mode: 'same-origin', redirect: 'error' })
     if (!response.ok) throw new Error('Cannot load procedural asset: ' + path)
@@ -296,8 +171,95 @@ export const ready = (async () => {
     if (asset.id !== id) throw new Error('Procedural asset ID mismatch: ' + path)
     return [id, asset]
   })))
-  if (descriptors.size) renderer = setupRenderer()
-  views = shots.map(({ motion, motionSpeed }) => motion ? buildView(motion, motionSpeed, descriptors) : null)
+  const hasThreeDShots = shots.some((s) => s.kind === 'code' || Boolean(s.motion))
+  if (descriptors.size || codeFiles.length || hasThreeDShots) {
+    renderer = setupRenderer()
+    setWorld(defaultWorld)
+  }
+  const kit = createCinemaKit()
+  const assetFactories = {}
+  for (const [id, descriptor] of descriptors.entries()) {
+    assetFactories[id] = () => {
+      const built = buildAsset(descriptor, { assetId: id }, undefined, [], defaultWorld)
+      return {
+        root: built.root,
+        parts: Object.fromEntries([...built.parts].map(([k, v]) => [k, v.object]))
+      }
+    }
+  }
+  for (const [id, path] of codeFiles) {
+    try {
+      const mod = await import(new URL(path, import.meta.url).href)
+      if (typeof mod.createAsset !== 'function') {
+        throw new Error('Missing export createAsset(THREE, kit)')
+      }
+      const factory = () => {
+        try {
+          return validateBuiltAsset(id, mod.createAsset(THREE, kit))
+        } catch (err) {
+          const msg = errorMessage(err)
+          throw new Error(msg.startsWith('asset:') ? msg : 'asset:' + id + ': ' + msg)
+        }
+      }
+      factory()
+      assetFactories[id] = factory
+    } catch (err) {
+      const msg = errorMessage(err)
+      recordSceneError(msg.startsWith('asset:') ? msg : 'asset:' + id + ': ' + msg)
+    }
+  }
+  if (window.__hfSceneErrors.length > 0) {
+    throw new Error(window.__hfSceneErrors[0])
+  }
+  views = await Promise.all(shots.map(async (shot, index) => {
+    if (shot.kind === 'code') {
+      const sceneTag = 'scene-' + (index + 1)
+      try {
+        const mod = await import(new URL(shot.sceneModule, import.meta.url).href)
+        if (typeof mod.createScene !== 'function') {
+          throw new Error('Missing export createScene(THREE, kit, assets)')
+        }
+        const camera = new THREE.PerspectiveCamera(36, aspect, 0.05, 250)
+        const built = mod.createScene(THREE, kit, assetFactories)
+        if (!built || !(built.root instanceof THREE.Object3D)) {
+          throw new Error('createScene must return { root: THREE.Object3D, update }')
+        }
+        if (typeof built.update !== 'function') {
+          throw new Error('createScene must return update(localSeconds, progress, camera)')
+        }
+        const dur = shot.durationSeconds
+        for (const [sec, p] of [[0, 0], [dur * 0.5, 0.5], [dur, 1]]) {
+          built.update(sec, p, camera)
+          if (
+            !Number.isFinite(camera.position.x) ||
+            !Number.isFinite(camera.position.y) ||
+            !Number.isFinite(camera.position.z)
+          ) {
+            throw new Error('Non-finite camera.position at progress ' + p)
+          }
+        }
+        return {
+          kind: 'code',
+          root: built.root,
+          camera,
+          world: defaultWorld,
+          anchors: built.anchors ?? {},
+          callouts: shot.callouts,
+          update(localSeconds, progress) {
+            built.update(localSeconds, progress, camera)
+          }
+        }
+      } catch (err) {
+        const msg = errorMessage(err)
+        recordSceneError(msg.startsWith('asset:') || /^scene-\\d+:/.test(msg) ? msg : sceneTag + ': ' + msg)
+        return null
+      }
+    }
+    return shot.motion ? buildView(shot.motion, shot.motionSpeed, descriptors) : null
+  }))
+  if (window.__hfSceneErrors.length > 0) {
+    throw new Error(window.__hfSceneErrors[0])
+  }
   renderAt(latestTimestamp)
 })()
 

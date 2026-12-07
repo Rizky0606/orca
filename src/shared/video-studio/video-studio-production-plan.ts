@@ -30,6 +30,8 @@ export const VideoStudioProductionPlanSchema = z
           durationFrames: z.int().positive(),
           compositionFile: ProjectFile,
           assetFiles: z.array(ProjectFile).max(12).optional(),
+          visualMode: z.enum(['code', 'json-fallback']).optional(),
+          sceneCodeFile: ProjectFile.optional(),
           engineReason: z.string().max(250).optional(),
           renderedVisualFile: ProjectFile.optional(),
           narrationFile: ProjectFile.optional(),
