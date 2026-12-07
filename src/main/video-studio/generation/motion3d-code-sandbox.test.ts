@@ -10,7 +10,10 @@ describe('motion3d-code-sandbox', () => {
     const assetBody = `
       const root = new THREE.Group();
       const wheel = kit.ring(0.45, 0.06, kit.mat('#1e293b', { preset: 'rubber' }));
-      const halfWidth = (1.2 + 0.8) / 2 / 1;
+      const arr = [1, 2, 3, 4];
+      const w = 2.4;
+      const r = 0.2;
+      const halfWidth = (w - 2 * r) / 2 / 1 + arr[0] / 4 + 10 / 3 + Math.PI / 2;
       const patternOk = /^bike_[a-z]{1,3}$/.test('bike_ab');
       wheel.position.set(patternOk ? halfWidth * 0 : 0, 0.45, 0);
       root.add(wheel);
@@ -110,6 +113,34 @@ describe('motion3d-code-sandbox', () => {
     [
       'regex literal containing single quote',
       'const r = /\'/; window.fetch("/x"); /* \' */ return { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'division after object literal hiding constructor escape',
+      'const x = { a: 1 } / 2; ({}).constructor.constructor("return 1")();\nreturn { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'division after object literal wrapping window.fetch across slashes',
+      'const x = {} / window.fetch("x") / 2;\nreturn { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'division after object literal wrapping constructor escape across slashes',
+      'const x = { a: 1 } / ({}).constructor.constructor("return 1")() / 2;\nreturn { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'division after function expression hiding window.fetch',
+      'const f = function() {} / 2; window.fetch("x");\nreturn { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'division after contextual of identifier hiding window.fetch',
+      'const of = 5; of / 2; window.fetch("x");\nreturn { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'unicode line separator comment bypass',
+      '// comment\u2028window.fetch("/x");\nreturn { root: new THREE.Group(), parts: {} };'
+    ],
+    [
+      'carriage return comment bypass',
+      '// safe\rwindow.fetch("x");\nreturn { root: new THREE.Group(), parts: {} };'
     ],
     [
       'unicode escape constructor property literal',

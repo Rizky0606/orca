@@ -27,7 +27,7 @@ const FORBIDDEN_MEMBER_PATTERNS: readonly [RegExp, string][] = [
 const FORBIDDEN_URL_SCHEME = /(?:https?|wss?|file):\/\/|\b(?:data|javascript):/i
 const FORBIDDEN_PROPERTY_LITERALS = new Set(['__proto__', 'constructor', 'prototype'])
 const REGEX_PREFIX_KEYWORDS = new Set(
-  'return throw case delete void typeof in instanceof new else do await yield of'.split(' ')
+  'return throw case delete void typeof in instanceof new else do await yield'.split(' ')
 )
 const CONTROL_HEADER_KEYWORDS = new Set(['if', 'while', 'for', 'with'])
 
@@ -39,10 +39,11 @@ const SHADOW_HEADER =
 
 const ESCAPED_CHARS = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v' } as const
 
-const SKIP_RE = /(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))+/y
+const SKIP_RE = /(?:\s+|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?(?:\*\/|$))+/y
 const SINGLE_STR_RE = /'((?:\\[\s\S]|[^'\\])*)(?:'|$)/y
 const DOUBLE_STR_RE = /"((?:\\[\s\S]|[^"\\])*)(?:"|$)/y
-const REGEX_RE = /\/((?:\\.|\[(?:\\.|[^\]\n\r])*\]|[^/\\\n\r[])*)\/[A-Za-z]*/y
+const REGEX_RE =
+  /\/((?:\\[^\n\r\u2028\u2029]|\[(?:\\[^\n\r\u2028\u2029]|[^\]\n\r\u2028\u2029])*\]|[^/\\\n\r\u2028\u2029[])*)\/[A-Za-z]*/y
 const TEMPLATE_CHUNK_RE = /((?:\\[\s\S]?|\$(?!\{)|[^`\\$])*)/y
 const IDENT_RE = /[A-Za-z_$][A-Za-z0-9_$]*/y
 const NUMBER_RE = /(?:\.[0-9]|[0-9])[0-9A-Za-z_.]*/y
@@ -75,11 +76,15 @@ type ScanResult = {
   codeOut: string
   stringLiterals: string[]
   nextIndex: number
-  braceUnderflow: boolean
-  braceBalance: number
+  braceError: boolean
 }
 
-function scanRange(code: string, startIndex: number, stopAtClosingBrace: boolean): ScanResult {
+function scanRange(
+  code: string,
+  startIndex: number,
+  stopAtClosingBrace: boolean,
+  allowRegex: boolean
+): ScanResult {
   let codeOut = ''
   const stringLiterals: string[] = []
   let i = startIndex
@@ -102,19 +107,14 @@ function scanRange(code: string, startIndex: number, stopAtClosingBrace: boolean
     }
     const wasControlHeader = pendingControlHeader
     pendingControlHeader = false
-    if (ch === '/' && canStartRegex) {
-      const rx = matchAt(REGEX_RE, code, i)
-      if (rx) {
-        const normalized = rx[1]!.replace(/\\\//g, '/')
-        if (FORBIDDEN_URL_SCHEME.test(normalized)) {
-          stringLiterals.push(normalized)
-        }
-        i += rx[0].length
-      } else {
-        const nl = code.indexOf('\n', i + 1)
-        i = nl === -1 ? len : nl
+    const rx = allowRegex && ch === '/' && canStartRegex ? matchAt(REGEX_RE, code, i) : null
+    if (rx) {
+      const normalized = rx[1]!.replace(/\\\//g, '/')
+      if (FORBIDDEN_URL_SCHEME.test(normalized)) {
+        stringLiterals.push(normalized)
       }
       codeOut += ' /regex/ '
+      i += rx[0].length
       canStartRegex = false
       continue
     }
@@ -135,9 +135,9 @@ function scanRange(code: string, startIndex: number, stopAtClosingBrace: boolean
           i += chunk[0].length
         }
         if (code[i] === '$' && code[i + 1] === '{') {
-          const inner = scanRange(code, i + 2, true)
+          const inner = scanRange(code, i + 2, true, allowRegex)
           stringLiterals.push(...inner.stringLiterals)
-          if (inner.braceUnderflow) {
+          if (inner.braceError) {
             braceUnderflow = true
           }
           codeOut += ` (${inner.codeOut}) `
@@ -180,7 +180,7 @@ function scanRange(code: string, startIndex: number, stopAtClosingBrace: boolean
       braceDepth += 1
     } else if (ch === '}') {
       if (stopAtClosingBrace && braceDepth === 0) {
-        return { codeOut, stringLiterals, nextIndex: i + 1, braceUnderflow, braceBalance: 0 }
+        return { codeOut, stringLiterals, nextIndex: i + 1, braceError: braceUnderflow }
       }
       braceDepth -= 1
       if (braceDepth < 0) {
@@ -196,7 +196,12 @@ function scanRange(code: string, startIndex: number, stopAtClosingBrace: boolean
     i += 1
   }
 
-  return { codeOut, stringLiterals, nextIndex: i, braceUnderflow, braceBalance: braceDepth }
+  return {
+    codeOut,
+    stringLiterals,
+    nextIndex: i,
+    braceError: braceUnderflow || braceDepth !== 0
+  }
 }
 
 export function validateMotion3dCodeBody(
@@ -217,44 +222,37 @@ export function validateMotion3dCodeBody(
     violations.push(`Code body exceeds ${maxBytes} bytes (${byteLength} bytes).`)
   }
 
-  const { codeOut, stringLiterals, braceUnderflow, braceBalance } = scanRange(
-    normalizedBody,
-    0,
-    false
-  )
-  if (braceUnderflow || braceBalance !== 0) {
+  const passA = scanRange(normalizedBody, 0, false, true)
+  const passB = scanRange(normalizedBody, 0, false, false)
+  const combinedCode = `${passA.codeOut}\n${passB.codeOut}`
+  const combinedStrings = [...passA.stringLiterals, ...passB.stringLiterals]
+
+  if (passA.braceError) {
     violations.push('Unbalanced braces or block breakout detected.')
   }
-  if (/\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\})/.test(codeOut)) {
+  if (/\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\})/.test(combinedCode)) {
     violations.push('Unicode escape sequences outside string literals are forbidden.')
   }
-
-  for (const token of new Set(codeOut.match(/\b[A-Za-z_$][A-Za-z0-9_$]*\b/g) ?? [])) {
+  for (const token of new Set(combinedCode.match(/\b[A-Za-z_$][A-Za-z0-9_$]*\b/g) ?? [])) {
     if (FORBIDDEN_IDENTIFIERS.has(token)) {
       violations.push(`Forbidden identifier "${token}".`)
     }
   }
   for (const [pattern, message] of FORBIDDEN_MEMBER_PATTERNS) {
-    if (pattern.test(codeOut)) {
+    if (pattern.test(combinedCode)) {
       violations.push(message)
     }
   }
-  if (
-    FORBIDDEN_URL_SCHEME.test(codeOut) ||
-    stringLiterals.some((lit) => FORBIDDEN_URL_SCHEME.test(lit))
-  ) {
+  if ([combinedCode, ...combinedStrings].some((text) => FORBIDDEN_URL_SCHEME.test(text))) {
     violations.push('Forbidden external or script URL scheme.')
   }
-  const badProp = stringLiterals.find((lit) => FORBIDDEN_PROPERTY_LITERALS.has(lit))
+  const badProp = combinedStrings.find((lit) => FORBIDDEN_PROPERTY_LITERALS.has(lit))
   if (badProp) {
     violations.push(`Forbidden prototype property literal "${badProp}".`)
   }
-  if (!/\breturn\b/.test(codeOut)) {
-    violations.push(
-      kind === 'asset'
-        ? 'Asset body must return { root, parts }.'
-        : 'Scene body must return { root, update }.'
-    )
+  if (!/\breturn\b/.test(passA.codeOut)) {
+    const returnShape = kind === 'asset' ? '{ root, parts }' : '{ root, update }'
+    violations.push(`Module body must return ${returnShape}.`)
   }
 
   const scriptParams = kind === 'asset' ? 'THREE, kit' : 'THREE, kit, assets'
@@ -282,7 +280,7 @@ function emitModule(
   }
   const indented = validation.normalizedBody
     .split(/\r?\n/)
-    .map((line) => (line.length > 0 ? `  ${line}` : ''))
+    .map((line) => (line ? `  ${line}` : ''))
     .join('\n')
   return [
     headerComment,
