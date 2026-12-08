@@ -85,6 +85,7 @@ export function createMotion3dRevisionHandler(params: {
     const nextAssets = [...currentAssets]
     const extraFiles: { relativePath: string; content: string }[] = []
     const revisedAssetIds = new Set<string>()
+    const affected = new Set(findings.map(({ sceneId }) => sceneId))
     for (const [index, shot] of currentShots.entries()) {
       const feedback = findings.filter(({ sceneId }) => sceneId === `scene-${index + 1}`)
       if (!feedback.length) {
@@ -94,7 +95,13 @@ export function createMotion3dRevisionHandler(params: {
       if (shot.visualMode !== 'json-fallback' && shot.sceneCode) {
         if (feedback.some(({ message }) => ASSET_GEOMETRY_FINDING_RE.test(message))) {
           for (const assetId of shot.assetIds) {
-            if (revisedAssetIds.has(assetId)) {
+            if (
+              revisedAssetIds.has(assetId) ||
+              currentShots.some(
+                (other, otherIndex) =>
+                  other.assetIds.includes(assetId) && !affected.has(`scene-${otherIndex + 1}`)
+              )
+            ) {
               continue
             }
             const assetIndex = nextAssets.findIndex(

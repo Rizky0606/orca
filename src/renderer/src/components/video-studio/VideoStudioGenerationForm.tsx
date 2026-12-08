@@ -25,8 +25,8 @@ export function VideoStudioGenerationForm({
   const t = useTranslate()
   const visionQaId = useId()
   const [visionQaEnabled, setVisionQaEnabled] = useState(true)
-  const botId = bots?.[0]?.id
-  const modelId = botId ? undefined : models[0]
+  const modelId = models[0]
+  const botId = modelId ? undefined : bots?.[0]?.id
   const missingProducer = bots !== undefined && bots.length === 0 && models.length === 0
   const canGenerate = !disabled && !missingProducer
 

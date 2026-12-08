@@ -19,6 +19,7 @@ import type { VideoStudioProject } from '../../../../shared/video-studio/video-s
 import type { VideoStudioProductionController } from './use-video-studio-production'
 import { formatJobStage } from './video-studio-job-label'
 import { mapAuto3dError } from './video-studio-production-errors'
+import { VideoStudioProducerDraftReview } from './VideoStudioProducerDraftReview'
 import { VideoStudioStageCheckpoints } from './VideoStudioStageCheckpoints'
 
 function formatBytes(bytes: number): string {
@@ -57,6 +58,8 @@ export function VideoStudioRenderSection({
   const sortedRenders = project ? [...project.renders].toReversed() : []
   const selectedRender =
     sortedRenders.find((render) => render.id === production.selectedRenderId) ?? sortedRenders[0]
+  const latestRender = sortedRenders[0]
+  const pendingDraft = latestRender?.producer?.kind === 'draft' ? latestRender : undefined
   const isPortraitPreview = selectedRender
     ? selectedRender.height > selectedRender.width
     : project?.aspectRatio === '9:16'
@@ -67,8 +70,8 @@ export function VideoStudioRenderSection({
   const bots = production.composition?.producerBots
   const models = production.composition?.generationModels
   const vision = production.composition?.creativeVision
-  const botId = bots?.[0]?.id
-  const modelId = botId ? undefined : models?.[0]
+  const modelId = models?.[0]
+  const botId = modelId ? undefined : bots?.[0]?.id
   const missingProducer =
     bots !== undefined && bots.length === 0 && models !== undefined && models.length === 0
   const disableGenerate =
@@ -240,6 +243,17 @@ export function VideoStudioRenderSection({
                   : 'aspect-video w-full rounded-md border border-border bg-background'
               }
               src={production.videoUrl}
+            />
+          ) : null}
+          {pendingDraft ? (
+            <VideoStudioProducerDraftReview
+              draft={pendingDraft}
+              fingerprint={production.composition?.currentInputFingerprint}
+              canRender={engineReady && !isRunning && !busy && production.busyAction === null}
+              onPlay={() => production.selectRender(pendingDraft.id)}
+              onApprove={() =>
+                production.startRender('delivery', { approveDraftRenderId: pendingDraft.id })
+              }
             />
           ) : null}
           <ul className="grid gap-2">

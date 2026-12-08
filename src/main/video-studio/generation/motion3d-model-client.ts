@@ -207,9 +207,11 @@ export function createMotion3dModelRequest(
   return async (role, prompt, signal) => {
     const resolved = resolveMotion3dRoleModel(role, options.defaultModel, options.modelsConfig)
     const primaryKey = `${resolved.model.endpoint}::${resolved.model.id}`
+    const fallbackModels =
+      role === 'animator' || role === 'revision' ? [] : (options.fallbackModels ?? [])
     const candidates = [
       resolved.model,
-      ...(options.fallbackModels ?? []).filter(
+      ...fallbackModels.filter(
         (candidate) => `${candidate.endpoint}::${candidate.id}` !== primaryKey
       )
     ]

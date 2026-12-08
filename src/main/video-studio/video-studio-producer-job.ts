@@ -213,7 +213,6 @@ export function runVideoProducerJob(
           projectDir,
           renderId,
           consent: options.generation?.visionConsent,
-          autoFinalize: true,
           deps: engineDeps,
           signal,
           render: (id, outputQuality, check) => render(prepared.project, id, outputQuality, check),

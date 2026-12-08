@@ -243,6 +243,17 @@ export function useVideoStudioProduction(params: {
       runAction(
         'render',
         async (id) => {
+          if (options?.approveDraftRenderId) {
+            const result = await checkVideoStudioCompositionForTarget(
+              target,
+              { projectId: id },
+              pairingRevision
+            )
+            if (mounted.current && id === projectId) {
+              setCheckResult(result)
+              setCompRefreshTick((tick) => tick + 1)
+            }
+          }
           const { job: started } = await startVideoStudioRenderForTarget(
             target,
             { projectId: id, quality, ...options },

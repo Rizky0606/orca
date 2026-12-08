@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { waitForPromiseWithSignal } from '../../../shared/concurrency/abort-signal-reason'
+import { MAX_VIDEO_PRODUCER_SHOTS } from '../../../shared/video-studio/video-studio-generation-contract'
 import type { VideoEngineProcessDeps } from '../engines/video-render-engine'
 import {
   RepairModelSchema,
@@ -18,7 +19,6 @@ import {
 import { stripJsonFence } from './producer-json-request'
 import { creativeVisionIdentity } from './video-producer-vision-identity'
 
-const MAX_SCENES = 12
 const MAX_FRAME_BYTES = 96 * 1024
 const MAX_IMAGE_BYTES = 1024 * 1024
 const MAX_DRAFT_SECONDS = 60 * 60
@@ -30,6 +30,7 @@ export type CreativeReviewScene = {
   narration: string
   action: string
   actionTimes?: readonly number[]
+  usesFallbackMotion?: boolean
 }
 
 export type CreativeReviewResult = {
@@ -57,7 +58,7 @@ const Verdict = z.strictObject({
     .max(24),
   evidence: z
     .array(z.strictObject({ ...FrameRef, visible: z.string().trim().min(1).max(240) }))
-    .max(MAX_SCENES * 5),
+    .max(MAX_VIDEO_PRODUCER_SHOTS * 5),
   rubric: CreativeQaRubricSchema.optional()
 })
 
@@ -65,10 +66,7 @@ type Sample = { phase: 'before' | 'action' | 'after'; atSeconds: number }
 type SceneSamples = { scene: z.infer<typeof Scene>; samples: Sample[] }
 
 function planSamples(scenes: readonly CreativeReviewScene[]): SceneSamples[] | null {
-  if (scenes.length > MAX_SCENES) {
-    return null
-  }
-  const parsed = z.array(Scene).min(1).max(MAX_SCENES).safeParse(scenes)
+  const parsed = z.array(Scene).min(1).max(MAX_VIDEO_PRODUCER_SHOTS).safeParse(scenes)
   if (!parsed.success) {
     return null
   }

@@ -191,3 +191,22 @@ it('preserves same-id cross-provider fallback on 5xx and strips reasoning tags f
     'http://127.0.0.1:9090/v1/chat/completions'
   ])
 })
+
+it('retries a failed scene revision on its configured endpoint without switching models', async () => {
+  let retry = false
+  const request = createMotion3dModelRequest({
+    defaultModel: baseModel,
+    fallbackModels: [{ ...baseModel, id: 'backup' }],
+    sleep: async () => {},
+    requestImpl: async (model) => {
+      if (!retry) {
+        retry = true
+        throw new RepairProviderHttpError(503)
+      }
+      return { text: model.id, usage: { inputTokens: 0, outputTokens: 0 } }
+    }
+  })
+  expect(await request('revision', 'Repair the wheel motion', new AbortController().signal)).toBe(
+    baseModel.id
+  )
+})

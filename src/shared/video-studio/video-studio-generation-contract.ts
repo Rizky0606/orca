@@ -3,6 +3,7 @@ import * as z from 'zod'
 const Topic = z.string().trim().min(1).max(1500)
 
 export const VIDEO_STUDIO_GEMINI_VOICES = ['Charon', 'Puck', 'Kore'] as const
+export const MAX_VIDEO_PRODUCER_SHOTS = 20
 
 export const MOTION3D_GENERATION_STAGES = [
   'generate_reference',

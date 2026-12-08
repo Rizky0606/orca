@@ -8,6 +8,7 @@ import type { VideoEngineProcessDeps } from '../engines/video-render-engine'
 import { appendQaFindingsLog } from './creative-qa-findings-log'
 import type { PreparedMotion3dProject, VerifiedProducerComposition } from './motion3d-generation'
 import { reviewGeneratedVideoDraft, type CreativeReviewResult } from './video-studio-creative-qa'
+import { reviewGeneratedVideoMotion } from './video-producer-motion-review'
 import { technicalVideoReview } from './video-producer-review-gate'
 import { configuredProducerVisionModel } from './video-producer-vision-config'
 
@@ -25,7 +26,6 @@ export async function renderVideoProducerDraft(
     projectDir?: string
     renderId: string
     consent?: string
-    autoFinalize?: boolean
     signal: AbortSignal
     render: (
       id: string,
@@ -43,7 +43,6 @@ export async function renderVideoProducerDraft(
     prepared,
     projectDir,
     consent,
-    autoFinalize = false,
     deps,
     signal,
     render,
@@ -57,22 +56,23 @@ export async function renderVideoProducerDraft(
   let check = prepared.check
   let scenes = prepared.reviewScenes
   let id = params.renderId
-  if (autoFinalize && !model) {
-    stage('producer_render_final', 0)
-    const final = await render(id, 'delivery', check)
-    signal.throwIfAborted()
-    return finalizeProducerRender(final, revision, 'approved', params)
-  }
   for (let attempt = 0; ; attempt++) {
     stage('producer_render_draft', 0)
     const record = await render(id, 'draft', check)
     signal.throwIfAborted()
     const technicalError = technicalVideoReview(record)
     stage('producer_review_draft')
-    const review: CreativeReviewResult =
-      technicalError || !model
-        ? { status: 'manual', findings: [], reason: technicalError ?? 'not_enabled' }
-        : await reviewGeneratedVideoDraft({
+    let review: CreativeReviewResult = technicalError
+      ? { status: 'manual', findings: [], reason: technicalError }
+      : await reviewGeneratedVideoMotion({
+          outputPath: await pathFor(record),
+          scenes,
+          deps,
+          signal
+        })
+    if (review.status === 'passed' && consent) {
+      review = model
+        ? await reviewGeneratedVideoDraft({
             model,
             consent,
             outputPath: await pathFor(record),
@@ -80,6 +80,12 @@ export async function renderVideoProducerDraft(
             deps,
             signal
           })
+        : {
+            status: 'manual',
+            findings: [],
+            reason: 'Visual QA is no longer available for this job.'
+          }
+    }
     signal.throwIfAborted()
     if (!technicalError && model) {
       await appendQaFindingsLog(projectDir, {
@@ -131,18 +137,13 @@ export async function renderVideoProducerDraft(
         continue
       }
     }
-    if (technicalError || (review.status !== 'passed' && !autoFinalize)) {
+    if (review.status !== 'passed') {
       return draft
     }
     stage('producer_render_final', 0)
     const final = await render(randomUUID(), 'delivery', check)
     signal.throwIfAborted()
-    return finalizeProducerRender(
-      final,
-      revision,
-      review.status === 'passed' ? 'passed' : 'approved',
-      params
-    )
+    return finalizeProducerRender(final, revision, 'passed', params)
   }
 }
 

@@ -205,6 +205,28 @@ it('requires a complete visual verdict and rejects unknown scenes, unsampled tim
   expect(await review()).toEqual(good)
 })
 
+it('reviews all 14 scenes of a long explainer without dropping the final beat', async () => {
+  const longExplainer = Array.from({ length: 14 }, (_, index) => ({
+    ...scenes[0]!,
+    sceneId: `shot-${index + 1}`,
+    durationSeconds: 10,
+    startSeconds: index * 10
+  }))
+  response = () =>
+    provider({
+      status: 'passed',
+      findings: [],
+      evidence: longExplainer.flatMap(({ sceneId, startSeconds }) =>
+        [1, 5, 9].map((offset) => ({
+          sceneId,
+          atSeconds: startSeconds + offset,
+          visible: 'A finger visibly presses the note down.'
+        }))
+      )
+    })
+  expect(await review({ scenes: longExplainer })).toEqual({ status: 'passed', findings: [] })
+})
+
 it('does not upload after cancellation interrupts sampling', async () => {
   const controller = new AbortController()
   runProcess.mockImplementationOnce(async () => {

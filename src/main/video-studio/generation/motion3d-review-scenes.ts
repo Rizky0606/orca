@@ -18,6 +18,7 @@ export function motion3dReviewScenes(
       durationSeconds: durationFrames / fps,
       narration: shot.narration,
       action: shot.action,
+      usesFallbackMotion: !shot.sceneCode && Boolean(shot.motion),
       actionTimes: beats
         ?.map(({ at }) => Math.round(at * (durationFrames - 1)) / fps)
         .filter((time) => time > 0)

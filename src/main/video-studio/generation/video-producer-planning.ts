@@ -1,5 +1,8 @@
 import * as z from 'zod'
-import { StoryBeatTypeSchema } from '../../../shared/video-studio/video-studio-generation-contract'
+import {
+  MAX_VIDEO_PRODUCER_SHOTS,
+  StoryBeatTypeSchema
+} from '../../../shared/video-studio/video-studio-generation-contract'
 import type { VideoStudioProject } from '../../../shared/video-studio/video-studio-project'
 import { BUILTIN_PROCEDURAL_ASSET_IDS, loadProceduralAssetLibrary } from './motion3d-asset-library'
 import {
@@ -101,7 +104,7 @@ const ScriptSchema = z.strictObject({
   title: z.string().trim().min(1).max(90),
   idea: z.string().trim().min(1).max(400),
   language: z.enum(['id', 'en']),
-  shots: z.array(ShotSchema).min(2).max(20)
+  shots: z.array(ShotSchema).min(2).max(MAX_VIDEO_PRODUCER_SHOTS)
 })
 export type ProducerShot = z.infer<typeof ShotSchema>
 export type ProducerScript = z.infer<typeof ScriptSchema>
